@@ -6,9 +6,16 @@ import { blankScript, sampleScript } from './sample'
  * Cloudflare (D1/KV) or Supabase sync layer can be added in a later phase.
  */
 
-const INDEX_KEY = 'sw:index'
-const CURRENT_KEY = 'sw:current'
-const scriptKey = (id: string) => `sw:script:${id}`
+/**
+ * The free version (served at /write, no login) keeps its scripts apart from the
+ * signed-in workspace, even in the same browser.
+ */
+export const FREE_MODE = typeof location !== 'undefined' && /^\/write\/?$/.test(location.pathname)
+const NS = FREE_MODE ? 'swfree' : 'sw'
+
+const INDEX_KEY = `${NS}:index`
+const CURRENT_KEY = `${NS}:current`
+const scriptKey = (id: string) => `${NS}:script:${id}`
 
 export interface ScriptMeta {
   id: string
@@ -99,7 +106,7 @@ export interface Prefs {
   dailyGoal: number
 }
 
-const PREFS_KEY = 'sw:prefs'
+const PREFS_KEY = `${NS}:prefs`
 
 export function loadPrefs(): Prefs {
   const d: Prefs = { theme: 'light', leftOpen: true, rightOpen: true, rightTab: 'cast', view: 'script', dailyGoal: 3 }
@@ -116,7 +123,7 @@ export function savePrefs(p: Prefs) {
 
 /* Daily page goal: remembers each script's length at the start of the day. */
 
-const todayKey = () => `sw:daily:${new Date().toISOString().slice(0, 10)}`
+const todayKey = () => `${NS}:daily:${new Date().toISOString().slice(0, 10)}`
 
 export function dailyBaseline(scriptId: string, currentLines: number): number {
   const key = todayKey()
@@ -131,4 +138,23 @@ export function dailyBaseline(scriptId: string, currentLines: number): number {
     localStorage.setItem(key, JSON.stringify(data))
   }
   return data[scriptId]
+}
+
+/* Free version: remember when the writer last downloaded their work. */
+const EXPORT_KEY = `${NS}:lastExport`
+export function markExported(scriptId: string) {
+  try {
+    const m = JSON.parse(localStorage.getItem(EXPORT_KEY) ?? '{}')
+    m[scriptId] = Date.now()
+    localStorage.setItem(EXPORT_KEY, JSON.stringify(m))
+  } catch {
+    /* ignore */
+  }
+}
+export function lastExported(scriptId: string): number {
+  try {
+    return JSON.parse(localStorage.getItem(EXPORT_KEY) ?? '{}')[scriptId] ?? 0
+  } catch {
+    return 0
+  }
 }

@@ -70,6 +70,9 @@ import {
   loadInitialScript,
   loadPrefs,
   loadScript,
+  FREE_MODE,
+  lastExported,
+  markExported,
   normalizeScript,
   newId,
   savePrefs,
@@ -288,6 +291,19 @@ export default function App() {
       if (!editor.isDestroyed) saveScript({ ...scriptRef.current, content: editor.getJSON(), updatedAt: Date.now() })
     }
   }, [editor])
+
+  // Free version: warn before leaving if the latest changes were never downloaded.
+  useEffect(() => {
+    if (!FREE_MODE) return
+    const warn = (e: BeforeUnloadEvent) => {
+      if (scriptRef.current.updatedAt > lastExported(scriptRef.current.id) + 1000) {
+        e.preventDefault()
+        e.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [])
 
   useEffect(() => {
     const flush = () => editor && !editor.isDestroyed && saveScript({ ...scriptRef.current, content: editor.getJSON(), updatedAt: Date.now() })
@@ -684,18 +700,21 @@ export default function App() {
       clean: script.settings.exportClean,
     })
     await download(`${safeName(script.titlePage.title)}.pdf`, blob)
+    markExported(script.id)
     setModal(null)
   }
 
   const onFdx = () => {
     const text = exportFdx(blocks, script.titlePage, script.settings.sceneNumbers)
     download(`${safeName(script.titlePage.title)}.fdx`, new Blob([text], { type: 'application/xml' }))
+    markExported(script.id)
     setModal(null)
   }
 
   const onFountain = () => {
     const text = exportFountain(blocks, script.titlePage, script.settings.sceneNumbers)
     download(`${safeName(script.titlePage.title)}.fountain`, new Blob([text], { type: 'text/plain;charset=utf-8' }))
+    markExported(script.id)
     setModal(null)
   }
 
@@ -807,9 +826,9 @@ export default function App() {
                 {window.self === window.top && (
                   <>
                     <div className="my-1 h-px bg-[var(--border)]" />
-                    <a className="ui-menu-item" href="/logout">
+                    <a className="ui-menu-item" href={FREE_MODE ? '/login' : '/logout'}>
                       <span className="flex items-center gap-2">
-                        <LogOut size={14} /> Sign out
+                        <LogOut size={14} /> {FREE_MODE ? 'Sign in' : 'Sign out'}
                       </span>
                     </a>
                   </>
@@ -894,7 +913,7 @@ export default function App() {
                   {item(<BarChart3 size={14} />, 'Script insights…', () => setModal('insights'))}
                   {item(<ClipboardList size={14} />, 'Scene breakdown…', () => setModal('breakdown'))}
                   {item(<Mic size={14} />, 'Table read', () => setTableRead(true))}
-                  {item(<CloudUpload size={14} />, 'Back up to Google Drive…', () => setModal('drive'), script.drive?.lastBackup ? 'saved' : undefined)}
+                  {!FREE_MODE && item(<CloudUpload size={14} />, 'Back up to Google Drive…', () => setModal('drive'), script.drive?.lastBackup ? 'saved' : undefined)}
                   <div className="my-1 h-px bg-[var(--border)]" />
                   {item(<MessageSquareText size={14} />, showResolved ? 'Hide resolved comments' : 'Show resolved comments', () => setShowResolved((v) => !v), String(threads.filter((t) => t.resolved).length))}
                   {item(<ClipboardList size={14} />, hideTags ? 'Show breakdown tags' : 'Hide breakdown tags', () => setHideTags((v) => !v))}
@@ -939,6 +958,8 @@ export default function App() {
           </button>
         </header>
       )}
+
+      {FREE_MODE && !focusMode && <FreeBanner scriptId={script.id} updatedAt={script.updatedAt} onDownload={() => setModal('export')} />}
 
       <div className="relative flex min-h-0 flex-1">
         {showLeft && (
@@ -1115,6 +1136,27 @@ export default function App() {
       {toast && (
         <div className="fixed bottom-12 left-1/2 z-[200] -translate-x-1/2 rounded-lg bg-[#1d1f23] px-4 py-2.5 text-[13px] text-white shadow-xl">{toast}</div>
       )}
+    </div>
+  )
+}
+
+/** Reminder bar for the free version: work lives only in this browser. */
+function FreeBanner({ scriptId, updatedAt, onDownload }: { scriptId: string; updatedAt: number; onDownload: () => void }) {
+  const last = lastExported(scriptId)
+  const stale = updatedAt > last + 1000
+  return (
+    <div className={`flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-[12.5px] ${stale ? 'border-[#f0c36d] bg-[#fff6dd] text-[#6b4e00]' : 'border-[var(--border)] bg-[var(--panel-2)] text-[var(--muted)]'}`}>
+      <span>
+        <b>Free version.</b> Your script is saved only in this browser. Download a copy before you leave or clear your browsing data.
+      </span>
+      <span className="opacity-80">{last ? (stale ? `Changed since your last download (${new Date(last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})` : 'Downloaded and up to date') : 'Not downloaded yet'}</span>
+      <span className="flex-1" />
+      <button className="ui-btn !h-7 !bg-[var(--accent)] !text-white" onClick={onDownload}>
+        Download my script
+      </button>
+      <a className="ui-btn !h-7" href="/login">
+        Sign in
+      </a>
     </div>
   )
 }

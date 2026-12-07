@@ -55,6 +55,10 @@ async function validSession(env: Env, cookieHeader: string | null): Promise<bool
   return safeEqual(sig, await hmac(secretOf(env), exp))
 }
 
+function landingPage(): string {
+  return LANDING
+}
+
 const html = (body: string, status = 200, headers: Record<string, string> = {}) =>
   new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...headers } })
 
@@ -69,6 +73,7 @@ h1{font:700 22px/1.2 "Courier Prime","Courier New",monospace;margin:0 0 4px;lett
 label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:14px 0 6px}
 input{width:100%;font:16px/1.3 inherit;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--ink);outline:none}input:focus{border-color:var(--accent)}
 button{width:100%;margin-top:22px;height:44px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:600 15px inherit;cursor:pointer}
+.alt{display:block;text-align:center;margin-top:14px;font-size:13px;color:var(--muted);text-decoration:none}.alt:hover{color:var(--accent)}
 .err{background:#e5484d1a;color:#e5484d;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:6px}
 </style></head><body>
 <form method="post" action="/login">
@@ -77,6 +82,7 @@ ${error ? `<div class="err">${error}</div>` : ''}
 <label for="u">Username</label><input id="u" name="username" autocomplete="username" autofocus required>
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
 <button type="submit">Sign in</button>
+<a class="alt" href="/">← Back</a>
 </form></body></html>`
 }
 
@@ -119,9 +125,22 @@ export default {
       return html(loginPage())
     }
 
-    if (!(await validSession(env, request.headers.get('cookie')))) {
-      return Response.redirect(new URL('/login', url).toString(), 303)
+    const signedIn = await validSession(env, request.headers.get('cookie'))
+
+    // Public: the landing page, the free version at /write, and the app's static files.
+    if (url.pathname === '/' && !signedIn) return html(landingPage())
+    if (url.pathname === '/write/') return Response.redirect(new URL('/write', url).toString(), 301)
+    const isPublic = url.pathname === '/write' || url.pathname.startsWith('/assets/') || url.pathname === '/favicon.ico'
+
+    if (isPublic) {
+      const assetReq = url.pathname === '/write' ? new Request(new URL('/', url), request) : request
+      const res = await env.ASSETS.fetch(assetReq)
+      const out = new Response(res.body, res)
+      out.headers.set('cache-control', url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache')
+      return out
     }
+
+    if (!signedIn) return Response.redirect(new URL('/login', url).toString(), 303)
 
     const res = await env.ASSETS.fetch(request)
     const out = new Response(res.body, res)
@@ -129,3 +148,61 @@ export default {
     return out
   },
 }
+
+const LANDING = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Screenwriter · Write your screenplay in the browser</title>
+<meta name="description" content="A free, fast screenwriting app in your browser. Industry-standard formatting, beat board, character colors, PDF, Fountain and Final Draft export. No sign-up needed.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ee,#111214);--paper:light-dark(#fff,#1b1c20);--ink:light-dark(#17181b,#ecebe8);--muted:light-dark(#5f6168,#a1a3aa);--line:light-dark(#e2dfd8,#2a2c31);--accent:light-dark(#3e63dd,#7c98ff);--warn-bg:light-dark(#fff6dd,#2e2715);--warn:light-dark(#6b4e00,#f0cf7a)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,ui-sans-serif,system-ui,sans-serif}
+a{color:inherit}
+header{display:flex;align-items:center;justify-content:space-between;max-width:1120px;margin:0 auto;padding:20px max(5vw,16px)}
+.logo{font:700 18px "Courier Prime",monospace;letter-spacing:.04em}
+.signin{font-size:14px;font-weight:500;text-decoration:none;padding:8px 14px;border-radius:9px;border:1px solid var(--line)}
+.signin:hover{border-color:var(--accent);color:var(--accent)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:48px;align-items:center;max-width:1120px;margin:0 auto;padding:32px max(5vw,16px) 56px}
+h1{font:700 clamp(34px,5vw,52px)/1.05 Inter,sans-serif;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
+.lede{font-size:17px;color:var(--muted);max-width:30em;margin:0 0 28px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.primary{display:inline-flex;align-items:center;height:50px;padding:0 24px;border-radius:11px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;font-size:16px}
+.primary:hover{filter:brightness(1.08)}
+.secondary{display:inline-flex;align-items:center;height:50px;padding:0 20px;border-radius:11px;border:1px solid var(--line);text-decoration:none;font-weight:500}
+.note{margin-top:20px;background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:12px 14px;font-size:14px;max-width:34em}
+.page{background:var(--paper);border:1px solid var(--line);border-radius:6px;box-shadow:0 30px 60px -30px rgba(0,0,0,.35);padding:40px 34px 48px 52px;font:13px/1.25 "Courier Prime",monospace;transform:rotate(1deg)}
+.page p{margin:0 0 13px}.sc{text-transform:uppercase}.ch{margin:0 0 0 38%!important}.pa{margin:0 0 0 28%!important}.dl{margin:0 18% 13px 18%!important}.tr{text-align:right}
+.c1{color:#3e63dd}.c2{color:#f76b15;background:#fff1a6;border-radius:2px}
+.features{max-width:1120px;margin:0 auto;padding:8px max(5vw,16px) 72px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:28px}
+.features h3{font-size:15px;margin:0 0 4px}.features p{margin:0;color:var(--muted);font-size:14.5px}
+footer{border-top:1px solid var(--line);color:var(--muted);font-size:13px;text-align:center;padding:24px}
+@media(max-width:820px){.hero{grid-template-columns:1fr}.page{transform:none}}
+</style></head><body>
+<header><span class="logo">SCREENWRITER</span><a class="signin" href="/login">Sign in</a></header>
+<section class="hero">
+  <div>
+    <h1>Write your screenplay. Right here, right now.</h1>
+    <p class="lede">A fast, distraction-free screenwriting app with industry formatting, character colors, a beat board and one-click PDF, Fountain and Final Draft export. Free to use, no account needed.</p>
+    <div class="cta"><a class="primary" href="/write">Start writing free</a><a class="secondary" href="/login">Sign in</a></div>
+    <p class="note"><b>Heads up:</b> the free version saves your script only in this browser. Download it (PDF, Fountain or Final Draft) before you leave, and use Import to pick up where you left off.</p>
+  </div>
+  <div class="page" aria-hidden="true">
+    <p class="tr">FADE IN:</p>
+    <p class="sc">INT. LIGHTHOUSE KITCHEN - NIGHT</p>
+    <p>Rain hammers the windows. <span class="c1">MAYA</span> (30s, soaked through) shoulders the door shut against the wind.</p>
+    <p class="ch"><span class="c2">THEO</span></p>
+    <p class="dl">You let the storm in.</p>
+    <p class="ch"><span class="c1">MAYA</span></p>
+    <p class="pa">(dripping)</p>
+    <p class="dl">The storm let itself in. I just held the door.</p>
+    <p class="tr">CUT TO:</p>
+  </div>
+</section>
+<section class="features">
+  <div><h3>Formatting that just works</h3><p>Enter and Tab move you through scene headings, action, characters and dialogue. Live page breaks, just like the printed page.</p></div>
+  <div><h3>Color your cast</h3><p>Highlight any text, or give every character a color that follows their name through the script.</p></div>
+  <div><h3>Outline visually</h3><p>A beat board of index cards by act, a stash for cut scenes, and notes for characters and locations.</p></div>
+  <div><h3>Take it anywhere</h3><p>Export PDF, Fountain or Final Draft files. Import Final Draft and Fountain, or paste from other apps.</p></div>
+</section>
+<footer>Screenwriter · Your scripts stay in your browser unless you download or back them up.</footer>
+</body></html>`
