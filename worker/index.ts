@@ -55,8 +55,9 @@ async function validSession(env: Env, cookieHeader: string | null): Promise<bool
   return safeEqual(sig, await hmac(secretOf(env), exp))
 }
 
-function landingPage(): string {
-  return LANDING
+function landingPage(signedIn = false): string {
+  // Signed-in visitors (who reach this from the app's Tools menu) get a link back to their scripts.
+  return signedIn ? LANDING.replace(/href="\/login">Sign in</g, 'href="/">My scripts<') : LANDING
 }
 
 const html = (body: string, status = 200, headers: Record<string, string> = {}) =>
@@ -129,6 +130,7 @@ export default {
 
     // Public: the landing page, the free version at /write, and the app's static files.
     if (url.pathname === '/' && !signedIn) return html(landingPage())
+    if (url.pathname === '/home' || url.pathname === '/home/') return html(landingPage(signedIn))
     if (url.pathname === '/write/') return Response.redirect(new URL('/write', url).toString(), 301)
     const isPublic = url.pathname === '/write' || url.pathname.startsWith('/assets/') || url.pathname === '/favicon.ico'
 

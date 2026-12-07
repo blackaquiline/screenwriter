@@ -22,6 +22,7 @@ import {
   Focus,
   HelpCircle,
   LogOut,
+  Home,
   Moon,
   PanelLeft,
   PanelRight,
@@ -917,6 +918,16 @@ export default function App() {
                   <div className="my-1 h-px bg-[var(--border)]" />
                   {item(<MessageSquareText size={14} />, showResolved ? 'Hide resolved comments' : 'Show resolved comments', () => setShowResolved((v) => !v), String(threads.filter((t) => t.resolved).length))}
                   {item(<ClipboardList size={14} />, hideTags ? 'Show breakdown tags' : 'Hide breakdown tags', () => setHideTags((v) => !v))}
+                  {window.self === window.top && (
+                    <>
+                      <div className="my-1 h-px bg-[var(--border)]" />
+                      <a className="ui-menu-item" href="/home">
+                        <span className="flex items-center gap-2">
+                          <Home size={14} /> Home page
+                        </span>
+                      </a>
+                    </>
+                  )}
                 </div>
               )
             }}
