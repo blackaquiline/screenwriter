@@ -14,6 +14,7 @@ import {
   FileText,
   Focus,
   HelpCircle,
+  LogOut,
   Moon,
   PanelLeft,
   PanelRight,
@@ -474,6 +475,16 @@ export default function App() {
                     <Upload size={14} /> Import .fountain…
                   </span>
                 </button>
+                {window.self === window.top && (
+                  <>
+                    <div className="my-1 h-px bg-[var(--border)]" />
+                    <a className="ui-menu-item" href="/logout">
+                      <span className="flex items-center gap-2">
+                        <LogOut size={14} /> Sign out
+                      </span>
+                    </a>
+                  </>
+                )}
               </div>
             )}
           </Popover>
