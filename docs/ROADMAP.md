@@ -1,0 +1,59 @@
+# Screenwriter: project structure and build plan
+
+## Stack
+- React 19 + TypeScript + Vite
+- Tailwind CSS v4
+- TipTap 3 (ProseMirror) for the screenplay editor
+- jsPDF for PDF export, with Courier Prime embedded
+- Offline-first persistence in `localStorage` (behind `src/lib/storage.ts`, so a cloud sync layer can slot in later)
+- Hosting target: Cloudflare (static assets on Workers/Pages; D1 or KV for optional sync later)
+
+## Folder layout
+```
+src/
+  App.tsx                 App shell: top bar, sidebars, status bar, modals, autosave
+  index.css               Themes (light, dark, sepia), paper + screenplay element styles
+  assets/fonts/           Courier Prime (regular, bold, italic, bold italic)
+  editor/
+    ScreenplayBlock.ts    The single block node (attr: element type), Enter/Tab flow, shortcuts, smart typing
+    suggestions.ts        INT./EXT. + location + time-of-day and character-name autocomplete
+    decorations.ts        Live page breaks, scene numbers, automatic character colors
+    bridge.ts             Settings shared between React and the editor plugins
+  lib/
+    types.ts              Element specs (margins, widths, spacing), palettes, script model
+    layout.ts             Word wrap + pagination engine shared by the editor and the PDF
+    docModel.ts           Editor doc <-> blocks, cast detection, name matching, color baking
+    fountain.ts           Fountain import/export (title page, emphasis, forced elements)
+    pdf.ts                PDF renderer (title page, page numbers, MORE/CONT'D, colors or clean)
+    storage.ts            Scripts, preferences, daily goal baseline
+    sample.ts             Sample script and blank template
+  components/             FloatingToolbar, CastPanel, SceneNavigator, SuggestionMenu, Productivity, Modals, Popover
+docs/ROADMAP.md           This file
+```
+
+## Phase 1 (built)
+- Screenplay elements: Scene Heading, Action, Character, Parenthetical, Dialogue, Transition, Shot, with industry margins in Courier Prime 12pt
+- Keyboard flow: Enter advances (Character to Dialogue, Scene to Action...), Enter on an empty line switches element, Tab / Shift+Tab cycle, Ctrl/Cmd+1-7 and Alt+1-7 set elements, "(" starts a parenthetical, typing "int." makes a scene heading
+- Autocomplete for INT./EXT., known locations, times of day, and existing cast names
+- Live pagination (54 lines per page) with (MORE) / (CONT'D) dialogue splits, scene headings kept with what follows, page numbers
+- Scene Navigator with page and length in eighths, click to jump, drag to reorder; optional scene numbers
+- Focus mode, writing sprint timer, daily page goal
+- Floating selection toolbar: bold, italic, underline, 8 text colors, 6 highlighters, resets
+- Cast panel: auto-detected characters, per-character text color and highlight, "Auto-Color Character Names" toggle, optional coloring inside action and dialogue, "Print/Export Clean" toggle
+- Export: PDF (title page, scene numbers, colored or clean) and Fountain; Import: Fountain
+- Light, dark and sepia themes; multiple scripts saved on the device
+
+## Phase 2 (next)
+- Beat Board: index cards (title, synopsis, storyline color) grouped by act/sequence, drag-and-drop, sync with scene order, split-screen view
+- The Stash: right drawer for cut text and scenes, titled and editable, drag back into the script
+- Story Notes: Characters, Locations, General
+
+## Phase 3
+- Draft history: autosave snapshots, named drafts, side-by-side diff and restore
+- Script Insights: page count, runtime, scene lengths, dialogue distribution chart
+- Breakdown tagging (Cast, Props, Wardrobe, VFX, Locations) and scene breakdown report
+- Table Read via Web Speech API with a voice per character
+
+## Later
+- `.fdx` (Final Draft) import/export, anchored comments
+- Cloud sync and accounts (Cloudflare D1/KV, or Supabase)

@@ -1,0 +1,231 @@
+import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import type { ElementType } from '../lib/types'
+import { ELEMENT_ORDER } from '../lib/types'
+import { acceptSuggestion, moveSuggestion, dismissSuggestion, suggestionKey } from './suggestions'
+
+/** Enter at the end of a block creates this element next. */
+const ENTER_NEXT: Record<ElementType, ElementType> = {
+  scene: 'action',
+  action: 'action',
+  character: 'dialogue',
+  parenthetical: 'dialogue',
+  dialogue: 'action',
+  transition: 'scene',
+  shot: 'action',
+}
+
+/** Enter on an empty block turns it into this element instead. */
+const ENTER_EMPTY: Record<ElementType, ElementType> = {
+  action: 'scene',
+  scene: 'action',
+  character: 'action',
+  dialogue: 'action',
+  parenthetical: 'dialogue',
+  transition: 'scene',
+  shot: 'action',
+}
+
+const TAB_NEXT: Record<ElementType, ElementType> = {
+  action: 'character',
+  character: 'transition',
+  transition: 'action',
+  scene: 'action',
+  dialogue: 'parenthetical',
+  parenthetical: 'dialogue',
+  shot: 'action',
+}
+
+const SHIFT_TAB_NEXT: Record<ElementType, ElementType> = {
+  action: 'scene',
+  scene: 'shot',
+  shot: 'action',
+  character: 'action',
+  transition: 'character',
+  dialogue: 'character',
+  parenthetical: 'dialogue',
+}
+
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    screenplay: {
+      setElement: (type: ElementType) => ReturnType
+    }
+  }
+}
+
+export function currentElement(editor: Editor): ElementType {
+  return (editor.state.selection.$from.parent.attrs.type as ElementType) ?? 'action'
+}
+
+/** Change the element type of the block(s) under the selection. */
+function setElement(editor: Editor, type: ElementType): boolean {
+  const { state, view } = editor
+  const { from, to, $from } = state.selection
+  let tr = state.tr
+  const single = $from.parent
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type.name !== 'block') return
+    tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, type })
+    return false
+  })
+  // Parentheticals get their parentheses automatically.
+  if (from === to && single.type.name === 'block') {
+    const start = $from.before() + 1
+    const text = single.textContent
+    if (type === 'parenthetical' && text === '') {
+      tr = tr.insertText('()', start)
+      tr = tr.setSelection(TextSelection.create(tr.doc, start + 1))
+    } else if (type !== 'parenthetical' && text === '()') {
+      tr = tr.delete(start, start + 2)
+    }
+  }
+  view.dispatch(tr.scrollIntoView())
+  return true
+}
+
+export const ScreenplayBlock = Node.create({
+  name: 'block',
+  group: 'block',
+  content: 'inline*',
+  defining: true,
+
+  addAttributes() {
+    return {
+      type: {
+        default: 'action',
+        parseHTML: (el) => el.getAttribute('data-type') ?? 'action',
+        renderHTML: (attrs) => ({ 'data-type': attrs.type, class: `sp sp-${attrs.type}` }),
+      },
+    }
+  },
+
+  parseHTML() {
+    return [{ tag: 'p' }]
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['p', mergeAttributes(HTMLAttributes), 0]
+  },
+
+  addCommands() {
+    return {
+      setElement:
+        (type) =>
+        ({ editor }) =>
+          setElement(editor, type),
+    }
+  },
+})
+
+/** Keyboard flow: Enter / Tab / shortcuts, plus a few smart typing helpers. */
+export const ScreenplayKeymap = Extension.create({
+  name: 'screenplayKeymap',
+  priority: 1000,
+
+  addKeyboardShortcuts() {
+    const ed = () => this.editor
+    const sug = () => suggestionKey.getState(ed().state)
+    const shortcuts: Record<string, () => boolean> = {
+      Enter: () => {
+        const editor = ed()
+        const s = sug()
+        if (s?.active && s.items.length) return acceptSuggestion(editor.view)
+        const { state, view } = editor
+        const { $from, empty } = state.selection
+        if (!empty) return false
+        const node = $from.parent
+        if (node.type.name !== 'block') return false
+        const type = node.attrs.type as ElementType
+        const text = node.textContent
+
+        if (text === '' || (type === 'parenthetical' && text === '()')) {
+          return setElement(editor, ENTER_EMPTY[type])
+        }
+        const atEnd = $from.parentOffset === node.content.size
+        // Inside "(...)" with only ")" after the cursor counts as the end.
+        const beforeClose = type === 'parenthetical' && text.endsWith(')') && $from.parentOffset === node.content.size - 1
+        if (atEnd || beforeClose) {
+          const pos = $from.after()
+          const nextType = ENTER_NEXT[type]
+          const tr = state.tr.insert(pos, state.schema.nodes.block.create({ type: nextType }))
+          tr.setSelection(TextSelection.create(tr.doc, pos + 1))
+          view.dispatch(tr.scrollIntoView())
+          return true
+        }
+        // Mid-block: split and keep the same element.
+        const tr = state.tr.split($from.pos, 1, [{ type: state.schema.nodes.block, attrs: { type } }])
+        view.dispatch(tr.scrollIntoView())
+        return true
+      },
+      'Shift-Enter': () => ed().commands.setHardBreak(),
+      Tab: () => {
+        const s = sug()
+        if (s?.active && s.items.length) return acceptSuggestion(ed().view)
+        return setElement(ed(), TAB_NEXT[currentElement(ed())])
+      },
+      'Shift-Tab': () => setElement(ed(), SHIFT_TAB_NEXT[currentElement(ed())]),
+      ArrowDown: () => {
+        const s = sug()
+        if (s?.active && s.items.length) return moveSuggestion(ed().view, 1)
+        return false
+      },
+      ArrowUp: () => {
+        const s = sug()
+        if (s?.active && s.items.length) return moveSuggestion(ed().view, -1)
+        return false
+      },
+      Escape: () => {
+        const s = sug()
+        if (s?.active && s.items.length) return dismissSuggestion(ed().view)
+        return false
+      },
+    }
+    ELEMENT_ORDER.forEach((type, i) => {
+      shortcuts[`Mod-${i + 1}`] = () => setElement(ed(), type)
+      shortcuts[`Alt-${i + 1}`] = () => setElement(ed(), type)
+    })
+    return shortcuts
+  },
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('screenplaySmartTyping'),
+        props: {
+          handleTextInput: (view, from, to, text) => {
+            const { state } = view
+            const $from = state.doc.resolve(from)
+            const node = $from.parent
+            if (node.type.name !== 'block') return false
+            const type = node.attrs.type as ElementType
+            const before = node.textBetween(0, $from.parentOffset)
+
+            // "(" on an empty dialogue line starts a parenthetical.
+            if (text === '(' && type === 'dialogue' && node.textContent === '') {
+              const start = $from.before()
+              let tr = state.tr.setNodeMarkup(start, undefined, { type: 'parenthetical' })
+              tr = tr.insertText('()', start + 1)
+              tr = tr.setSelection(TextSelection.create(tr.doc, start + 2))
+              view.dispatch(tr)
+              return true
+            }
+            // Typing ")" right before an existing ")" steps over it.
+            if (text === ')' && from === to && state.doc.textBetween(from, Math.min(from + 1, $from.end())) === ')') {
+              view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, from + 1)))
+              return true
+            }
+            // "int." / "ext." at the start of an action line becomes a scene heading.
+            if (text === '.' && type === 'action' && /^(int|ext|est|int\/ext|i\/e)$/i.test(before) && from === to) {
+              const start = $from.before()
+              const tr = state.tr.setNodeMarkup(start, undefined, { type: 'scene' }).insertText('.', from, to)
+              view.dispatch(tr)
+              return true
+            }
+            return false
+          },
+        },
+      }),
+    ]
+  },
+})
