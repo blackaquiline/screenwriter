@@ -23,6 +23,7 @@ import {
   HelpCircle,
   LogOut,
   Home,
+  Users,
   Moon,
   PanelLeft,
   PanelRight,
@@ -72,6 +73,8 @@ import {
   loadPrefs,
   loadScript,
   FREE_MODE,
+  IS_ADMIN,
+  ME,
   lastExported,
   markExported,
   normalizeScript,
@@ -829,7 +832,7 @@ export default function App() {
                     <div className="my-1 h-px bg-[var(--border)]" />
                     <a className="ui-menu-item" href={FREE_MODE ? '/login' : '/logout'}>
                       <span className="flex items-center gap-2">
-                        <LogOut size={14} /> {FREE_MODE ? 'Sign in' : 'Sign out'}
+                        <LogOut size={14} /> {FREE_MODE ? 'Sign in' : ME ? `Sign out (${ME.name})` : 'Sign out'}
                       </span>
                     </a>
                   </>
@@ -921,6 +924,13 @@ export default function App() {
                   {window.self === window.top && (
                     <>
                       <div className="my-1 h-px bg-[var(--border)]" />
+                      {IS_ADMIN && (
+                        <a className="ui-menu-item" href="/admin">
+                          <span className="flex items-center gap-2">
+                            <Users size={14} /> Manage accounts
+                          </span>
+                        </a>
+                      )}
                       <a className="ui-menu-item" href="/home">
                         <span className="flex items-center gap-2">
                           <Home size={14} /> Home page

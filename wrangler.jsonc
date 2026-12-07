@@ -1,6 +1,7 @@
 {
   // Cloudflare Workers deploy: a small login gate (worker/index.ts) in front of the static app in dist/.
-  // Credentials are Cloudflare secrets (AUTH_USER, AUTH_PASSWORD), set in the dashboard, never in this repo.
+  // Admin credentials are Cloudflare secrets (AUTH_USER, AUTH_PASSWORD), set in the dashboard, never in this repo.
+  // Other accounts live in the USERS KV namespace and are managed at /admin.
   "name": "screenwriter",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
@@ -9,5 +10,8 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": true
-  }
+  },
+  // Accounts made on the /admin page. No id here: Wrangler creates the namespace
+  // on the first deploy (automatic resource provisioning) and reuses it after that.
+  "kv_namespaces": [{ "binding": "USERS" }]
 }

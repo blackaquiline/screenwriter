@@ -11,7 +11,23 @@ import { blankScript, sampleScript } from './sample'
  * signed-in workspace, even in the same browser.
  */
 export const FREE_MODE = typeof location !== 'undefined' && /^\/write\/?$/.test(location.pathname)
-const NS = FREE_MODE ? 'swfree' : 'sw'
+
+/**
+ * Who is signed in, from the readable sw_me cookie the server sets ("<name>:a"
+ * for the admin, "<name>:u" for everyone else). Each person gets their own
+ * storage space, so two people sharing a browser never see each other's
+ * scripts. The admin keeps the original "sw" space.
+ */
+function readMe(): { name: string; admin: boolean } | null {
+  if (typeof document === 'undefined') return null
+  const raw = document.cookie.split(';').map((c) => c.trim()).find((c) => c.startsWith('sw_me='))
+  if (!raw) return null
+  const [name, role] = decodeURIComponent(raw.slice(6)).split(':')
+  return name ? { name, admin: role === 'a' } : null
+}
+export const ME = FREE_MODE ? null : readMe()
+export const IS_ADMIN = !!ME?.admin
+const NS = FREE_MODE ? 'swfree' : ME && !ME.admin ? `swu~${ME.name}` : 'sw'
 
 const INDEX_KEY = `${NS}:index`
 const CURRENT_KEY = `${NS}:current`

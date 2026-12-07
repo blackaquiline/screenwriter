@@ -2,22 +2,37 @@
  * Login gate for the Screenwriter app on Cloudflare Workers.
  *
  * Every request passes through here first. Without a valid session cookie the
- * visitor gets the login page; with one, the static app is served from ASSETS.
+ * visitor gets the landing page or the login page; with one, the static app is
+ * served from ASSETS.
  *
- * Credentials live in Cloudflare secrets, never in this repo:
- *   AUTH_USER      the username
- *   AUTH_PASSWORD  the password
+ * The main (admin) account lives in Cloudflare secrets, never in this repo:
+ *   AUTH_USER      the admin username
+ *   AUTH_PASSWORD  the admin password
  * Changing either one signs everybody out.
+ *
+ * Other accounts are created by the admin at /admin and stored in the USERS KV
+ * namespace (see users.ts). They can write but can't open /admin.
  */
+import { adminPage, esc } from './admin'
+import { USERNAME_RE, checkPassword, getUser, listUsers, setPassword, suggestPassword, type KV } from './users'
 
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> }
   AUTH_USER?: string
   AUTH_PASSWORD?: string
+  USERS?: KV
+}
+
+interface Session {
+  name: string
+  admin: boolean
 }
 
 const COOKIE = 'sw_session'
+/** Readable by the app (not HttpOnly): "<name>:a" for the admin, "<name>:u" for others. Used only to keep each person's scripts apart in the browser. */
+const ME_COOKIE = 'sw_me'
 const SESSION_DAYS = 30
+const ADMIN_VER = 'admin'
 const enc = new TextEncoder()
 
 async function hmac(secret: string, data: string): Promise<string> {
@@ -38,22 +53,47 @@ async function safeEqual(a: string, b: string): Promise<boolean> {
 
 const secretOf = (env: Env) => `${env.AUTH_USER}\u0000${env.AUTH_PASSWORD}`
 
-async function makeSession(env: Env): Promise<string> {
+/** Cookie value "<name>.<exp>.<ver>.<sig>". ver is "admin" for the admin, or the account's current ver. */
+async function makeSession(env: Env, name: string, ver: string): Promise<string> {
   const exp = String(Date.now() + SESSION_DAYS * 86_400_000)
-  return `${exp}.${await hmac(secretOf(env), exp)}`
+  const body = `${name}.${exp}.${ver}`
+  return `${body}.${await hmac(secretOf(env), body)}`
 }
 
-async function validSession(env: Env, cookieHeader: string | null): Promise<boolean> {
-  const value = cookieHeader
+function readCookie(header: string | null, name: string): string | undefined {
+  return header
     ?.split(';')
     .map((c) => c.trim())
-    .find((c) => c.startsWith(`${COOKIE}=`))
-    ?.slice(COOKIE.length + 1)
-  if (!value) return false
-  const [exp, sig] = value.split('.')
-  if (!exp || !sig || Number(exp) < Date.now()) return false
-  return safeEqual(sig, await hmac(secretOf(env), exp))
+    .find((c) => c.startsWith(`${name}=`))
+    ?.slice(name.length + 1)
 }
+
+async function getSession(env: Env, cookieHeader: string | null): Promise<Session | null> {
+  const value = readCookie(cookieHeader, COOKIE)
+  if (!value) return null
+  const parts = value.split('.')
+  if (parts.length < 4) return null
+  const sig = parts.pop()!
+  const ver = parts.pop()!
+  const exp = parts.pop()!
+  const name = parts.join('.')
+  if (!name || Number(exp) < Date.now()) return null
+  if (!(await safeEqual(sig, await hmac(secretOf(env), `${name}.${exp}.${ver}`)))) return null
+  if (ver === ADMIN_VER) return name === env.AUTH_USER ? { name, admin: true } : null
+  // Another account: it must still exist and not have had its password reset since.
+  if (!env.USERS) return null
+  const rec = await getUser(env.USERS, name)
+  return rec && rec.ver === ver ? { name, admin: false } : null
+}
+
+function signInHeaders(sessionValue: string, s: Session): Headers {
+  const h = new Headers({ location: '/' })
+  h.append('set-cookie', `${COOKIE}=${sessionValue}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`)
+  h.append('set-cookie', `${ME_COOKIE}=${s.name}:${s.admin ? 'a' : 'u'}; Path=/; Max-Age=${SESSION_DAYS * 86400}; Secure; SameSite=Lax`)
+  return h
+}
+
+const slowDown = () => new Promise((r) => setTimeout(r, 800)) // makes guessing passwords slow
 
 function landingPage(signedIn = false): string {
   // Signed-in visitors (who reach this from the app's Tools menu) get a link back to their scripts.
@@ -101,32 +141,43 @@ export default {
     }
 
     if (url.pathname === '/logout') {
-      return new Response(null, { status: 303, headers: { location: '/login', 'set-cookie': `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax` } })
+      const h = new Headers({ location: '/login' })
+      h.append('set-cookie', `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`)
+      h.append('set-cookie', `${ME_COOKIE}=; Path=/; Max-Age=0; Secure; SameSite=Lax`)
+      return new Response(null, { status: 303, headers: h })
     }
 
     if (url.pathname === '/login') {
       if (request.method === 'POST') {
         const form = await request.formData()
-        const user = String(form.get('username') ?? '')
+        const user = String(form.get('username') ?? '').trim().toLowerCase()
         const pass = String(form.get('password') ?? '')
-        const ok = (await safeEqual(user, env.AUTH_USER)) && (await safeEqual(pass, env.AUTH_PASSWORD))
-        if (!ok) {
-          await new Promise((r) => setTimeout(r, 800)) // slow down guessing
-          return html(loginPage('That username and password do not match.'), 401)
+        if ((await safeEqual(user, env.AUTH_USER.toLowerCase())) && (await safeEqual(pass, env.AUTH_PASSWORD))) {
+          const s = { name: env.AUTH_USER, admin: true }
+          return new Response(null, { status: 303, headers: signInHeaders(await makeSession(env, s.name, ADMIN_VER), s) })
         }
-        return new Response(null, {
-          status: 303,
-          headers: {
-            location: '/',
-            'set-cookie': `${COOKIE}=${await makeSession(env)}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`,
-          },
-        })
+        const rec = env.USERS && USERNAME_RE.test(user) ? await getUser(env.USERS, user) : null
+        if (rec && (await checkPassword(rec, pass))) {
+          rec.lastLogin = Date.now()
+          await env.USERS!.put(`user:${rec.name}`, JSON.stringify(rec))
+          const s = { name: rec.name, admin: false }
+          return new Response(null, { status: 303, headers: signInHeaders(await makeSession(env, s.name, rec.ver), s) })
+        }
+        await slowDown()
+        return html(loginPage('That username and password do not match.'), 401)
       }
-      if (await validSession(env, request.headers.get('cookie'))) return Response.redirect(new URL('/', url).toString(), 303)
+      if (await getSession(env, request.headers.get('cookie'))) return Response.redirect(new URL('/', url).toString(), 303)
       return html(loginPage())
     }
 
-    const signedIn = await validSession(env, request.headers.get('cookie'))
+    const session = await getSession(env, request.headers.get('cookie'))
+    const signedIn = !!session
+
+    if (url.pathname === '/admin' || url.pathname === '/admin/') {
+      if (!session) return Response.redirect(new URL('/login', url).toString(), 303)
+      if (!session.admin) return html(notAllowedPage(), 403)
+      return handleAdmin(request, env, session)
+    }
 
     // Public: the landing page, the free version at /write, and the app's static files.
     if (url.pathname === '/' && !signedIn) return html(landingPage())
@@ -149,6 +200,58 @@ export default {
     out.headers.set('cache-control', 'private, no-cache')
     return out
   },
+}
+
+
+async function handleAdmin(request: Request, env: Env, session: Session): Promise<Response> {
+  const kv = env.USERS
+  let notice: { kind: 'ok' | 'err'; html: string } | undefined
+  let status = 200
+
+  if (request.method === 'POST' && kv) {
+    // Only accept forms posted from this site.
+    const origin = request.headers.get('origin')
+    if (origin && origin !== new URL(request.url).origin) return html('Forbidden', 403)
+    const form = await request.formData()
+    const action = String(form.get('action') ?? '')
+    const name = String(form.get('username') ?? '').trim().toLowerCase()
+    const password = String(form.get('password') ?? '')
+    const existing = USERNAME_RE.test(name) ? await getUser(kv, name) : null
+
+    if (!USERNAME_RE.test(name)) {
+      notice = { kind: 'err', html: 'Usernames are 2 to 32 characters: lowercase letters, numbers, dot, dash or underscore.' }
+    } else if (action === 'create') {
+      if (name === env.AUTH_USER!.toLowerCase()) notice = { kind: 'err', html: 'That username is yours. Pick another one.' }
+      else if (existing) notice = { kind: 'err', html: `There's already an account called <b>${esc(name)}</b>.` }
+      else if (password.length < 8) notice = { kind: 'err', html: 'Passwords need at least 8 characters.' }
+      else {
+        await setPassword(kv, name, password)
+        notice = { kind: 'ok', html: `Created <b>${esc(name)}</b>. Send them: username <code>${esc(name)}</code>, password <code>${esc(password)}</code>, at <a href="/login">${esc(new URL('/login', request.url).toString())}</a>` }
+      }
+    } else if (action === 'reset') {
+      if (!existing) notice = { kind: 'err', html: `No account called <b>${esc(name)}</b>.` }
+      else if (password.length < 8) notice = { kind: 'err', html: 'Passwords need at least 8 characters.' }
+      else {
+        await setPassword(kv, name, password, existing)
+        notice = { kind: 'ok', html: `New password for <b>${esc(name)}</b>: <code>${esc(password)}</code>. They've been signed out everywhere.` }
+      }
+    } else if (action === 'delete') {
+      if (!existing) notice = { kind: 'err', html: `No account called <b>${esc(name)}</b>.` }
+      else {
+        await kv.delete(`user:${name}`)
+        notice = { kind: 'ok', html: `Deleted <b>${esc(name)}</b>. They've been signed out.` }
+      }
+    } else notice = { kind: 'err', html: 'Unknown action.' }
+    if (notice.kind === 'err') status = 400
+  }
+
+  const users = kv ? await listUsers(kv) : []
+  return html(adminPage({ admin: session.name, users, suggested: suggestPassword(), notice, kvMissing: !kv }), status)
+}
+
+function notAllowedPage(): string {
+  return '<!doctype html><meta charset="utf-8"><title>Screenwriter</title><body style="font:15px system-ui;padding:40px;max-width:520px">' +
+    '<h2>Only the admin can open this page</h2><p><a href="/">Back to my scripts</a></p>'
 }
 
 const LANDING = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
