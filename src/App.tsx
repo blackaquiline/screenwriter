@@ -8,6 +8,8 @@ import { BackgroundColor, Color, TextStyle } from '@tiptap/extension-text-style'
 import Underline from '@tiptap/extension-underline'
 import { Placeholder, UndoRedo } from '@tiptap/extensions'
 import { EditorContent, useEditor } from '@tiptap/react'
+import { CloudButton } from './components/CloudButton'
+import { setOpenScript } from './lib/cloud'
 import {
   ChevronDown,
   BarChart3,
@@ -155,6 +157,8 @@ export default function App() {
   const [saved, setSaved] = useState(true)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
+  const refreshScriptList = useCallback(() => setTick((t) => t + 1), [])
+  useEffect(() => setOpenScript(script.id), [script.id])
   const scriptRef = useRef(script)
   scriptRef.current = script
   const fileInput = useRef<HTMLInputElement>(null)
@@ -971,6 +975,7 @@ export default function App() {
           <button className="ui-icon-btn" title="Keyboard shortcuts" onClick={() => setModal('help')}>
             <HelpCircle size={16} />
           </button>
+          <CloudButton scriptId={script.id} onChange={refreshScriptList} />
           <button className="ui-btn ml-1 !bg-[var(--accent)] !text-white" onClick={() => setModal('export')}>
             <Download size={15} /> Export
           </button>

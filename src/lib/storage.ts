@@ -77,16 +77,66 @@ export function normalizeScript(s: Script): Script {
 }
 
 export function saveScript(script: Script) {
+  storeScript(script)
+  localStorage.setItem(CURRENT_KEY, script.id)
+  if (!FREE_MODE) editIdSet(DIRTY_KEY, (s) => s.add(script.id))
+}
+
+/** Write a script without making it current or queueing it for cloud save (used when it came from the cloud). */
+export function storeScript(script: Script) {
   localStorage.setItem(scriptKey(script.id), JSON.stringify(script))
   const list = listScripts().filter((m) => m.id !== script.id)
   list.push({ id: script.id, title: script.titlePage.title || 'Untitled', updatedAt: script.updatedAt })
   writeIndex(list)
-  localStorage.setItem(CURRENT_KEY, script.id)
 }
 
 export function deleteScript(id: string) {
   localStorage.removeItem(scriptKey(id))
   writeIndex(listScripts().filter((m) => m.id !== id))
+  if (!FREE_MODE) {
+    editIdSet(DIRTY_KEY, (s) => s.delete(id))
+    editIdSet(DELETED_KEY, (s) => s.add(id))
+  }
+}
+
+/* Cloud save bookkeeping (see cloud.ts): scripts changed or deleted here since the last sync. */
+const DIRTY_KEY = `${NS}:cloud:dirty`
+const DELETED_KEY = `${NS}:cloud:deleted`
+const SYNCED_KEY = `${NS}:cloud:synced`
+
+function readIdSet(key: string): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(key) ?? '[]') as string[])
+  } catch {
+    return new Set()
+  }
+}
+function editIdSet(key: string, fn: (s: Set<string>) => void) {
+  const s = readIdSet(key)
+  fn(s)
+  localStorage.setItem(key, JSON.stringify([...s]))
+}
+export const cloudQueue = {
+  dirty: () => readIdSet(DIRTY_KEY),
+  deleted: () => readIdSet(DELETED_KEY),
+  clearDirty: (id: string) => editIdSet(DIRTY_KEY, (s) => s.delete(id)),
+  markDirty: (id: string) => editIdSet(DIRTY_KEY, (s) => s.add(id)),
+  clearDeleted: (id: string) => editIdSet(DELETED_KEY, (s) => s.delete(id)),
+  /** Per script: the cloud version this device last saw, and a fingerprint of what it sent. */
+  synced(): Record<string, { at: number; sig: string }> {
+    try {
+      return JSON.parse(localStorage.getItem(SYNCED_KEY) ?? '{}')
+    } catch {
+      return {}
+    }
+  },
+  setSynced(id: string, v: { at: number; sig: string } | null) {
+    const m = cloudQueue.synced()
+    if (v) m[id] = v
+    else delete m[id]
+    localStorage.setItem(SYNCED_KEY, JSON.stringify(m))
+  },
+  setCurrent: (id: string) => localStorage.setItem(CURRENT_KEY, id),
 }
 
 export function createScript(kind: 'blank' | 'sample' = 'blank'): Script {

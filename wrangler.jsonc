@@ -13,5 +13,7 @@
   },
   // Accounts made on the /admin page. No id here: Wrangler creates the namespace
   // on the first deploy (automatic resource provisioning) and reuses it after that.
-  "kv_namespaces": [{ "binding": "USERS" }]
+  "kv_namespaces": [{ "binding": "USERS" }],
+  // Cloud save for signed-in people (worker/cloud.ts). Also created on the first deploy.
+  "d1_databases": [{ "binding": "CLOUD", "database_name": "screenwriter-cloud" }]
 }

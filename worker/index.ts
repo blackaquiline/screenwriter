@@ -12,8 +12,12 @@
  *
  * Other accounts are created by the admin at /admin and stored in the USERS KV
  * namespace (see users.ts). They can write but can't open /admin.
+ *
+ * Signed-in people can also keep their scripts on the site (cloud save, see
+ * cloud.ts), stored in the CLOUD D1 database with per-person limits.
  */
 import { adminPage, esc } from './admin'
+import { deleteUserScripts, handleCloud, usageByUser, type D1 } from './cloud'
 import { USERNAME_RE, checkPassword, getUser, listUsers, setPassword, suggestPassword, type KV } from './users'
 
 interface Env {
@@ -21,6 +25,7 @@ interface Env {
   AUTH_USER?: string
   AUTH_PASSWORD?: string
   USERS?: KV
+  CLOUD?: D1
 }
 
 interface Session {
@@ -173,6 +178,11 @@ export default {
     const session = await getSession(env, request.headers.get('cookie'))
     const signedIn = !!session
 
+    if (url.pathname.startsWith('/api/cloud')) {
+      if (!session) return new Response(JSON.stringify({ error: 'signed_out' }), { status: 401, headers: { 'content-type': 'application/json' } })
+      return handleCloud(request, env.CLOUD, session.name, session.admin)
+    }
+
     if (url.pathname === '/admin' || url.pathname === '/admin/') {
       if (!session) return Response.redirect(new URL('/login', url).toString(), 303)
       if (!session.admin) return html(notAllowedPage(), 403)
@@ -239,14 +249,16 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
       if (!existing) notice = { kind: 'err', html: `No account called <b>${esc(name)}</b>.` }
       else {
         await kv.delete(`user:${name}`)
-        notice = { kind: 'ok', html: `Deleted <b>${esc(name)}</b>. They've been signed out.` }
+        if (env.CLOUD) await deleteUserScripts(env.CLOUD, name)
+        notice = { kind: 'ok', html: `Deleted <b>${esc(name)}</b> and their cloud scripts. They've been signed out.` }
       }
     } else notice = { kind: 'err', html: 'Unknown action.' }
     if (notice.kind === 'err') status = 400
   }
 
   const users = kv ? await listUsers(kv) : []
-  return html(adminPage({ admin: session.name, users, suggested: suggestPassword(), notice, kvMissing: !kv }), status)
+  const usage = env.CLOUD ? await usageByUser(env.CLOUD).catch(() => undefined) : undefined
+  return html(adminPage({ admin: session.name, users, usage, suggested: suggestPassword(), notice, kvMissing: !kv }), status)
 }
 
 function notAllowedPage(): string {

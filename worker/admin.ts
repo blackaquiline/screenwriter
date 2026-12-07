@@ -1,4 +1,5 @@
 /** The admin page at /admin, only for the main account (AUTH_USER). */
+import type { UsageRow } from './cloud'
 import type { UserRecord } from './users'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -9,25 +10,33 @@ const when = (t?: number) =>
 export interface AdminView {
   admin: string
   users: UserRecord[]
+  usage?: Map<string, UsageRow>
   suggested: string
   notice?: { kind: 'ok' | 'err'; html: string }
   kvMissing?: boolean
 }
 
 export function adminPage(v: AdminView): string {
+  const size = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
+  const cloud = (name: string) => {
+    const u = v.usage?.get(name)
+    return u && u.scripts ? `${u.scripts} script${u.scripts === 1 ? '' : 's'}, ${size(u.bytes)}` : '<span class="muted">none</span>'
+  }
+  const mine = v.usage?.get(v.admin)
   const rows = v.users
     .map(
       (u) => `<tr>
   <td><b>${esc(u.name)}</b></td>
   <td>${when(u.createdAt)}</td>
   <td>${when(u.lastLogin)}</td>
+  <td>${cloud(u.name)}</td>
   <td class="actions">
     <form method="post" class="inline">
       <input type="hidden" name="action" value="reset"><input type="hidden" name="username" value="${esc(u.name)}">
       <input name="password" placeholder="New password" minlength="8" required aria-label="New password for ${esc(u.name)}">
       <button class="ghost">Reset password</button>
     </form>
-    <form method="post" class="inline" onsubmit="return confirm('Delete the account ${esc(u.name)}? They will be signed out. Scripts saved in their browser stay on their device.')">
+    <form method="post" class="inline" onsubmit="return confirm('Delete the account ${esc(u.name)}? They will be signed out and their cloud scripts deleted. Scripts saved in their browser stay on their device.')">
       <input type="hidden" name="action" value="delete"><input type="hidden" name="username" value="${esc(u.name)}">
       <button class="danger">Delete</button>
     </form>
@@ -75,9 +84,10 @@ ${
   <button>Create account</button>
 </form></section>
 <section class="card"><h2>People (${v.users.length})</h2>
+${v.usage ? `<p class="muted" style="margin:-6px 0 12px;font-size:13px">Each person can keep up to 25 scripts (25 MB) on the site. Your own cloud saves: ${mine && mine.scripts ? `${mine.scripts} scripts, ${size(mine.bytes)}` : 'none yet'}.</p>` : ''}
 ${
   v.users.length
-    ? `<table><thead><tr><th>Username</th><th>Created</th><th>Last sign-in</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+    ? `<table><thead><tr><th>Username</th><th>Created</th><th>Last sign-in</th><th>Cloud saves</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
     : '<p class="empty">No accounts yet. Create one above.</p>'
 }
 </section>`

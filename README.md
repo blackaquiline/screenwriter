@@ -16,3 +16,7 @@ The build is a static site (`dist/`). `wrangler.jsonc` deploys it to Cloudflare 
 - The admin can create, reset and delete other accounts at `/admin` (Tools > Manage accounts). They are stored in the `USERS` KV namespace with PBKDF2 password hashes. Wrangler creates that namespace on the first deploy.
 - Other accounts can write but can't open `/admin`. Each person's scripts are kept in their own browser storage space.
 - The free version at `/write` needs no account.
+
+## Cloud save
+
+Signed-in people's scripts are also saved to the site (the `CLOUD` D1 database), so they can open them on any computer. The browser stays the main copy; changes are sent about once a minute and when the tab is hidden. Limits per person: 25 scripts and 25 MB (admin: 100 scripts, 100 MB), at most one save per script every 10 seconds, and 1,500 saves a day. Scripts are gzipped before they are stored. If a script was changed on two computers, the other version is kept as a separate script. The free version at `/write` doesn't use cloud save.
