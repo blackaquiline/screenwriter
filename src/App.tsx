@@ -21,6 +21,9 @@ import {
   Wrench,
   Download,
   FileText,
+  Copy,
+  Pencil,
+  Settings,
   Focus,
   HelpCircle,
   LogOut,
@@ -82,6 +85,7 @@ import {
   normalizeScript,
   newId,
   savePrefs,
+  saveOtherScript,
   saveScript,
   type Prefs,
   type Theme,
@@ -156,10 +160,14 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [saved, setSaved] = useState(true)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
+  const [settingsFor, setSettingsFor] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
   const [tick, setTick] = useState(0)
   const refreshScriptList = useCallback(() => setTick((t) => t + 1), [])
   useEffect(() => setOpenScript(script.id), [script.id])
   const scriptRef = useRef(script)
+  /** True while there is typing that the autosave hasn't written yet. */
+  const unsavedRef = useRef(false)
   scriptRef.current = script
   const fileInput = useRef<HTMLInputElement>(null)
   const pasteToastRef = useRef<((n: number) => void) | null>(null)
@@ -281,12 +289,14 @@ export default function App() {
     if (!editor) return
     let t: ReturnType<typeof setTimeout>
     const onUpdate = () => {
+      unsavedRef.current = true
       setSaved(false)
       clearTimeout(t)
       t = setTimeout(() => {
         const next = { ...scriptRef.current, content: editor.getJSON(), updatedAt: Date.now() }
         scriptRef.current = next
         saveScript(next)
+        unsavedRef.current = false
         setScript(next)
         setSaved(true)
       }, 1500)
@@ -295,8 +305,9 @@ export default function App() {
     return () => {
       editor.off('update', onUpdate)
       clearTimeout(t)
-      // Flush on script switch / unmount.
-      if (!editor.isDestroyed) saveScript({ ...scriptRef.current, content: editor.getJSON(), updatedAt: Date.now() })
+      // Flush unsaved typing on script switch / unmount.
+      if (unsavedRef.current && !editor.isDestroyed) saveScript({ ...scriptRef.current, content: editor.getJSON(), updatedAt: Date.now() })
+      unsavedRef.current = false
     }
   }, [editor])
 
@@ -314,7 +325,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const flush = () => editor && !editor.isDestroyed && saveScript({ ...scriptRef.current, content: editor.getJSON(), updatedAt: Date.now() })
+    const flush = () => unsavedRef.current && editor && !editor.isDestroyed && saveScript({ ...scriptRef.current, content: editor.getJSON(), updatedAt: Date.now() })
     window.addEventListener('beforeunload', flush)
     return () => window.removeEventListener('beforeunload', flush)
   }, [editor])
@@ -671,6 +682,16 @@ export default function App() {
     [showToast],
   )
 
+  const renameScript = (id: string, title: string) => {
+    const t = title.trim()
+    if (id === scriptRef.current.id) updateScript({ titlePage: { ...scriptRef.current.titlePage, title: t } })
+    else {
+      const s = loadScript(id)
+      if (s) saveOtherScript({ ...s, titlePage: { ...s.titlePage, title: t }, updatedAt: Date.now() })
+    }
+    setTick((n) => n + 1)
+  }
+
   const switchScript = (s: Script) => {
     setScript(s)
     saveScript(s)
@@ -765,20 +786,11 @@ export default function App() {
           >
             {(close) => (
               <div>
-                <button
-                  className="ui-menu-item"
-                  onClick={() => {
-                    setModal('title')
-                    close()
-                  }}
-                >
-                  Edit title page…
-                </button>
-                <div className="my-1 h-px bg-[var(--border)]" />
                 <div className="px-2.5 pt-1 pb-1 text-[11px] font-semibold text-[var(--muted)] uppercase">Scripts</div>
-                <div className="thin-scroll max-h-64 overflow-y-auto">
+                <div className="thin-scroll max-h-80 overflow-y-auto">
                   {listScripts().map((m) => (
-                    <div key={m.id} className={`ui-menu-item group ${m.id === script.id ? 'selected' : ''}`}>
+                    <div key={m.id}>
+                    <div className={`ui-menu-item group ${m.id === script.id ? 'selected' : ''}`}>
                       <button
                         className="min-w-0 flex-1 truncate text-left"
                         onClick={() => {
@@ -790,7 +802,18 @@ export default function App() {
                         {m.title}
                         <span className="block text-[11px] text-[var(--faint)]">{new Date(m.updatedAt).toLocaleString()}</span>
                       </button>
-                      {m.id !== script.id && (
+                      <button
+                        className={`ui-icon-btn !h-6 !w-6 ${settingsFor === m.id ? 'active opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+                        title="Script settings"
+                        onClick={() => {
+                          setPendingDelete(null)
+                          setRenaming(null)
+                          setSettingsFor((v) => (v === m.id ? null : m.id))
+                        }}
+                      >
+                        <Settings size={13} />
+                      </button>
+                      {(m.id !== script.id || !FREE_MODE) && (
                         <button
                           className={`ui-icon-btn !h-6 ${pendingDelete === m.id ? '!w-auto px-1.5 opacity-100' : '!w-6 opacity-0 group-hover:opacity-100'}`}
                           title="Delete script (click twice)"
@@ -799,12 +822,84 @@ export default function App() {
                               deleteScript(m.id)
                               setPendingDelete(null)
                               setTick((t) => t + 1)
+                              if (m.id === script.id) {
+                                // Deleted the open script: open the next one, or a blank page if none are left.
+                                const next = listScripts()[0]
+                                switchScript((next && loadScript(next.id)) || createScript('blank'))
+                                close()
+                              }
                             } else setPendingDelete(m.id)
                           }}
                         >
                           {pendingDelete === m.id ? <span className="text-[11px] font-semibold text-[#e5484d]">Delete?</span> : <Trash2 size={13} />}
                         </button>
                       )}
+                    </div>
+                    {settingsFor === m.id && (
+                      <div className="mx-1 mb-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] p-1">
+                        {renaming?.id === m.id ? (
+                          <form
+                            className="flex gap-1 p-1"
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              renameScript(m.id, renaming.title)
+                              setRenaming(null)
+                            }}
+                          >
+                            <input
+                              autoFocus
+                              className="ui-input min-w-0 flex-1"
+                              value={renaming.title}
+                              onChange={(e) => setRenaming({ id: m.id, title: e.target.value })}
+                              onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setRenaming(null))}
+                              aria-label="Script title"
+                            />
+                            <button className="ui-btn !h-7 !bg-[var(--accent)] !text-white" type="submit">
+                              Save
+                            </button>
+                          </form>
+                        ) : (
+                          <button className="ui-menu-item" onClick={() => setRenaming({ id: m.id, title: m.title === 'Untitled' ? '' : m.title })}>
+                            <span className="flex items-center gap-2">
+                              <Pencil size={13} /> Rename
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          className="ui-menu-item"
+                          onClick={() => {
+                            if (m.id !== script.id) {
+                              const s = loadScript(m.id)
+                              if (s) switchScript(s)
+                            }
+                            setSettingsFor(null)
+                            setModal('title')
+                            close()
+                          }}
+                        >
+                          <span className="flex items-center gap-2">
+                            <FileText size={13} /> Edit title page…
+                          </span>
+                        </button>
+                        <button
+                          className="ui-menu-item"
+                          onClick={() => {
+                            const s = m.id === script.id ? { ...scriptRef.current, content: editor?.getJSON() ?? scriptRef.current.content } : loadScript(m.id)
+                            if (!s) return
+                            const copy = normalizeScript({ ...s, id: newId(), drive: undefined, updatedAt: Date.now() })
+                            copy.titlePage = { ...copy.titlePage, title: `${s.titlePage.title || 'Untitled'} (copy)` }
+                            setSettingsFor(null)
+                            switchScript(copy)
+                            close()
+                            showToast('Duplicated')
+                          }}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Copy size={13} /> Duplicate
+                          </span>
+                        </button>
+                      </div>
+                    )}
                     </div>
                   ))}
                 </div>

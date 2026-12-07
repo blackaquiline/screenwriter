@@ -1,5 +1,5 @@
 import type { Script } from './types'
-import { FREE_MODE, ME, cloudQueue, listScripts, loadScript, newId, normalizeScript, storeScript } from './storage'
+import { FREE_MODE, ME, cloudQueue, listScripts, loadScript, newId, normalizeScript, removeLocalScript, storeScript } from './storage'
 
 /**
  * Cloud save for signed-in people. The browser stays the main copy (so writing
@@ -93,6 +93,20 @@ export async function initialSync(): Promise<void> {
       // On a computer with no scripts yet, open the most recent one from the site.
       if (first && listScripts().length === 1) cloudQueue.setCurrent(s.id)
       first = false
+    }
+    // A script this computer synced before that is gone from the site was deleted on another
+    // computer, so remove it here too (unless it was edited here since). If the site has no
+    // scripts at all, skip this, so nothing is lost if cloud storage was ever reset.
+    if (remote.length) {
+      for (const m of listScripts()) {
+        if (remoteIds.has(m.id) || !synced[m.id] || m.id === openScriptId) continue
+        const local = loadScript(m.id)
+        const unchanged = !dirty.has(m.id) || (local && sigOf(local) === synced[m.id].sig)
+        if (unchanged) {
+          removeLocalScript(m.id)
+          cloudQueue.setSynced(m.id, null)
+        }
+      }
     }
     // Scripts that exist only here get uploaded.
     for (const m of listScripts()) {

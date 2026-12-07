@@ -76,9 +76,20 @@ export function normalizeScript(s: Script): Script {
   }
 }
 
+/** Scripts deleted in this tab. A late autosave (e.g. when the editor closes) must not bring them back. */
+const deletedHere = new Set<string>()
+
 export function saveScript(script: Script) {
+  if (deletedHere.has(script.id)) return
   storeScript(script)
   localStorage.setItem(CURRENT_KEY, script.id)
+  if (!FREE_MODE) editIdSet(DIRTY_KEY, (s) => s.add(script.id))
+}
+
+/** Save a script that isn't open (e.g. renamed from the scripts menu) without making it current. */
+export function saveOtherScript(script: Script) {
+  if (deletedHere.has(script.id)) return
+  storeScript(script)
   if (!FREE_MODE) editIdSet(DIRTY_KEY, (s) => s.add(script.id))
 }
 
@@ -91,12 +102,19 @@ export function storeScript(script: Script) {
 }
 
 export function deleteScript(id: string) {
-  localStorage.removeItem(scriptKey(id))
-  writeIndex(listScripts().filter((m) => m.id !== id))
+  removeLocalScript(id)
   if (!FREE_MODE) {
     editIdSet(DIRTY_KEY, (s) => s.delete(id))
     editIdSet(DELETED_KEY, (s) => s.add(id))
   }
+}
+
+/** Remove a script from this browser only (also used when it was deleted on another computer). */
+export function removeLocalScript(id: string) {
+  deletedHere.add(id)
+  localStorage.removeItem(scriptKey(id))
+  writeIndex(listScripts().filter((m) => m.id !== id))
+  if (localStorage.getItem(CURRENT_KEY) === id) localStorage.removeItem(CURRENT_KEY)
 }
 
 /* Cloud save bookkeeping (see cloud.ts): scripts changed or deleted here since the last sync. */
