@@ -100,6 +100,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     ['( on an empty dialogue line', 'Start a parenthetical'],
     ['Type "int." or "ext."', 'Turns an action line into a scene heading'],
     ['↑ ↓ then Enter or Tab', 'Pick a suggestion (scene headings, character names)'],
+    ['Paste from another app', 'Screenplay text from Arc Studio, Final Draft, Celtx, PDFs or Fountain keeps its elements'],
     [`${MOD} + B / I / U`, 'Bold, italic, underline'],
     [`${MOD} + Z / Shift + Z`, 'Undo / redo'],
     [`${MOD} + Shift + F`, 'Toggle focus mode (Esc leaves it)'],

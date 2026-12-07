@@ -20,9 +20,6 @@ export function CastPanel({
 }) {
   return (
     <div className="flex h-full flex-col">
-      <div className="px-4 pt-4 pb-2">
-        <h3 className="text-[11px] font-semibold tracking-wider text-[var(--muted)] uppercase">Cast</h3>
-      </div>
       <div className="border-b border-[var(--border)] px-4 pb-3">
         <Toggle on={settings.autoColor} onChange={(v) => onSettings({ autoColor: v })} label="Auto-Color Character Names" />
         <div className={settings.autoColor ? '' : 'pointer-events-none opacity-40'}>

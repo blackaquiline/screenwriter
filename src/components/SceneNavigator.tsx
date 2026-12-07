@@ -1,4 +1,4 @@
-import { GripVertical } from 'lucide-react'
+import { Archive, GripVertical } from 'lucide-react'
 import { useState } from 'react'
 import { Toggle } from './Popover'
 
@@ -17,6 +17,7 @@ export function SceneNavigator({
   onToggleNumbers,
   onJump,
   onMove,
+  onStash,
 }: {
   scenes: SceneItem[]
   currentScene: number
@@ -24,6 +25,7 @@ export function SceneNavigator({
   onToggleNumbers: (v: boolean) => void
   onJump: (sceneIdx: number) => void
   onMove: (from: number, to: number) => void
+  onStash: (sceneIdx: number) => void
 }) {
   const [drag, setDrag] = useState<number | null>(null)
   const [over, setOver] = useState<number | null>(null)
@@ -82,6 +84,15 @@ export function SceneNavigator({
                 </span>
               </span>
             </button>
+            <span
+              role="button"
+              tabIndex={0}
+              title="Move this scene to the Stash"
+              className="ui-icon-btn absolute top-1.5 right-1.5 !h-6 !w-6 bg-[var(--panel-2)] opacity-0 hover:opacity-100 focus:opacity-100 [div:hover>&]:opacity-70"
+              onClick={() => onStash(i)}
+            >
+              <Archive size={13} />
+            </span>
             {i === scenes.length - 1 && over === scenes.length && drag !== null && <div className="absolute right-2 -bottom-px left-2 h-0.5 rounded bg-[var(--accent)]" />}
           </div>
         ))}

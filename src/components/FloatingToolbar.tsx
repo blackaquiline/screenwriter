@@ -1,10 +1,10 @@
 import type { Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
-import { Bold, Italic, Underline } from 'lucide-react'
+import { Archive, Bold, Italic, Underline } from 'lucide-react'
 import { HIGHLIGHT_COLORS, TEXT_COLORS } from '../lib/types'
 
 /** Minimal toolbar that floats above any text selection. */
-export function FloatingToolbar({ editor }: { editor: Editor }) {
+export function FloatingToolbar({ editor, onStash }: { editor: Editor; onStash: () => void }) {
   const attrs = editor.getAttributes('textStyle')
   const btn = (active: boolean) => `ui-icon-btn !w-7 !h-7 ${active ? 'active' : ''}`
   return (
@@ -59,6 +59,10 @@ export function FloatingToolbar({ editor }: { editor: Editor }) {
             ⨯
           </button>
         </div>
+        <div className="mx-1 h-5 w-px bg-[var(--border)]" />
+        <button className="ui-btn !h-7 !px-2 !text-[12.5px]" onClick={onStash} title="Cut this into the Stash (nothing is deleted)">
+          <Archive size={14} /> Stash
+        </button>
       </div>
     </BubbleMenu>
   )

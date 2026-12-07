@@ -25,7 +25,10 @@ import {
   Coffee,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { BeatBoard, orderByActs, syncCardsToScript, type BoardScene } from './components/BeatBoard'
 import { CastPanel } from './components/CastPanel'
+import { NotesPanel } from './components/NotesPanel'
+import { STASH_MIME, StashPanel } from './components/StashPanel'
 import { FloatingToolbar } from './components/FloatingToolbar'
 import { ExportModal, HelpModal, MOD, TitlePageModal } from './components/Modals'
 import { Popover } from './components/Popover'
@@ -37,8 +40,10 @@ import { layoutKey } from './editor/decorations'
 import { ScreenplayLayout } from './editor/decorations'
 import { currentElement, ScreenplayBlock, ScreenplayKeymap } from './editor/ScreenplayBlock'
 import { suggestionPlugin } from './editor/suggestions'
+import { blockBoundary, cutRange, insertBlocks, previewText, reorderScenes, sceneRanges } from './editor/sceneOps'
 import { applyCastColors, blocksToJSON, detectCast, stripColors } from './lib/docModel'
 import { exportFountain, importFountain } from './lib/fountain'
+import { looksLikeScreenplay, parsePastedScreenplay } from './lib/pasteParser'
 import { blockText } from './lib/layout'
 import {
   createScript,
@@ -53,7 +58,7 @@ import {
   type Prefs,
   type Theme,
 } from './lib/storage'
-import { ELEMENT_LABELS, ELEMENT_ORDER, PAGE, type CastColor, type ElementType, type Script, type ScriptSettings } from './lib/types'
+import { ELEMENT_LABELS, ELEMENT_ORDER, PAGE, defaultBoard, uid, type BeatBoard as Board, type CastColor, type ElementType, type Script, type ScriptSettings, type StashItem, type StoryNotes } from './lib/types'
 
 const Suggestions = Extension.create({
   name: 'screenplaySuggestions',
@@ -107,7 +112,11 @@ const safeName = (s: string) => (s || 'screenplay').replace(/[^\w\- ]+/g, '').tr
 
 export default function App() {
   const [script, setScript] = useState<Script>(() => loadInitialScript())
-  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs())
+  const [prefs, setPrefs] = useState<Prefs>(() => {
+    const p = loadPrefs()
+    // Small screens start with the sidebars tucked away.
+    return window.innerWidth < 1100 ? { ...p, leftOpen: false, rightOpen: false } : p
+  })
   const [focusMode, setFocusMode] = useState(false)
   const [modal, setModal] = useState<'title' | 'export' | 'help' | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -117,6 +126,8 @@ export default function App() {
   const scriptRef = useRef(script)
   scriptRef.current = script
   const fileInput = useRef<HTMLInputElement>(null)
+  const pasteToastRef = useRef<((n: number) => void) | null>(null)
+  const stashDropRef = useRef<((id: string, pos: number) => void) | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // Keep the editor's decoration plugins in sync with the script's settings.
@@ -158,10 +169,53 @@ export default function App() {
       ],
       content: script.content as object,
       autofocus: 'end',
-      editorProps: { attributes: { spellcheck: 'true', 'aria-label': 'Screenplay editor' } },
+      editorProps: {
+        attributes: { spellcheck: 'true', 'aria-label': 'Screenplay editor' },
+        // Pasting screenplay text from other apps keeps scenes, cues, parentheticals and dialogue.
+        handlePaste: (view, event) => {
+          const data = event.clipboardData
+          if (!data) return false
+          const html = data.getData('text/html')
+          if (html.includes('data-type=')) return false // copied from this app: keep as is
+          const text = data.getData('text/plain')
+          if (!text.includes('\n') || !looksLikeScreenplay(text)) return false
+          const blocks = parsePastedScreenplay(text)
+          if (!blocks.length) return false
+          event.preventDefault()
+          const { state } = view
+          const json = blocksToJSON(blocks).content as unknown[]
+          const nodes = json.map((j) => state.schema.nodeFromJSON(j))
+          const { $from } = state.selection
+          let tr = state.tr
+          if (!state.selection.empty) tr = tr.deleteSelection()
+          const $pos = tr.doc.resolve(tr.mapping.map($from.pos))
+          const blockNode = $pos.depth >= 1 ? $pos.node(1) : null
+          if (blockNode && blockNode.content.size === 0) {
+            tr = tr.replaceWith($pos.before(1), $pos.after(1), nodes)
+          } else {
+            tr = tr.insert($pos.depth >= 1 ? $pos.after(1) : $pos.pos, nodes)
+          }
+          view.dispatch(tr.setMeta('ensureSceneIds', true).scrollIntoView())
+          pasteToastRef.current?.(blocks.length)
+          return true
+        },
+        handleDrop: (view, event) => {
+          const id = event.dataTransfer?.getData(STASH_MIME)
+          if (!id) return false
+          event.preventDefault()
+          const at = view.posAtCoords({ left: event.clientX, top: event.clientY })
+          stashDropRef.current?.(id, at ? at.pos : view.state.doc.content.size)
+          return true
+        },
+      },
     },
     [script.id],
   )
+
+  // Give every scene heading a stable id as soon as the script opens.
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('ensureSceneIds', true).setMeta('addToHistory', false))
+  }, [editor])
 
   // Re-render on every transaction (cheap: the heavy lifting happens in the layout plugin).
   useEffect(() => {
@@ -326,10 +380,139 @@ export default function App() {
         tr.insert(insertAt, slice.content)
       }
       editor.view.dispatch(tr)
+      const board = scriptRef.current.board
+      if (board) {
+        const order = sceneRanges(editor.state.doc).map((r) => r.sid!).filter(Boolean)
+        updateScript({ board: { ...board, cards: syncCardsToScript(board.cards, order) } })
+      }
       showToast(`Moved scene ${from + 1} to position ${to > from ? to : to + 1}`)
     },
-    [editor, scenes, positions, showToast],
+    [editor, scenes, positions, showToast, updateScript],
   )
+
+  /* ---------- Beat Board ---------- */
+  const board: Board = script.board ?? defaultBoard()
+  const boardScenes: BoardScene[] = useMemo(() => {
+    if (!editor || editor.isDestroyed) return []
+    return scenes
+      .map((s) => ({ sid: editor.state.doc.child(s.index)?.attrs.sid as string, number: s.number, heading: s.heading, page: s.page }))
+      .filter((s) => s.sid)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenes, editor])
+
+  const jumpToSceneId = useCallback(
+    (sid: string) => {
+      const sc = boardScenes.find((s) => s.sid === sid)
+      const item = sc && scenes[sc.number - 1]
+      if (!item) return
+      if (prefs.view === 'board') setPrefs((p) => ({ ...p, view: 'split' }))
+      setTimeout(() => scrollToBlock(item.index), 30)
+    },
+    [boardScenes, scenes, prefs.view, scrollToBlock],
+  )
+
+  const changeBoard = useCallback(
+    (next: Board, movedLinked?: boolean) => {
+      updateScript({ board: next })
+      if (movedLinked && next.syncOrder && editor) {
+        const order = orderByActs(next.cards, next.acts.map((a) => a.id))
+          .map((c) => c.sceneId)
+          .filter((x): x is string => !!x)
+        if (reorderScenes(editor, order)) showToast('Scenes reordered to match the board')
+      }
+    },
+    [updateScript, editor, showToast],
+  )
+
+  const createCardsFromScenes = useCallback(() => {
+    const b = scriptRef.current.board ?? defaultBoard()
+    const linked = new Set(b.cards.map((c) => c.sceneId))
+    let cards = [...b.cards]
+    let lastAct = b.acts[0].id
+    for (const s of boardScenes) {
+      if (!s.heading.trim()) continue
+      const existing = cards.find((c) => c.sceneId === s.sid)
+      if (existing) {
+        lastAct = existing.actId
+        continue
+      }
+      if (linked.has(s.sid)) continue
+      const card = { id: uid(), actId: lastAct, title: s.heading || 'Untitled scene', synopsis: '', storylineId: b.storylines[0]?.id, sceneId: s.sid }
+      // Place it right after the card of the previous scene, if there is one.
+      const prevIdx = cards.map((c) => c.actId).lastIndexOf(lastAct)
+      cards.splice(prevIdx + 1, 0, card)
+    }
+    cards = orderByActs(cards, b.acts.map((a) => a.id))
+    updateScript({ board: { ...b, cards } })
+    showToast('Cards created from scenes')
+  }, [boardScenes, updateScript, showToast])
+
+  /* ---------- Stash ---------- */
+  const stash: StashItem[] = script.stash ?? []
+  const addToStash = useCallback(
+    (content: unknown[], title: string) => {
+      const item: StashItem = { id: uid(), title: title.slice(0, 60), content, createdAt: Date.now() }
+      updateScript({ stash: [item, ...(scriptRef.current.stash ?? [])] })
+      setPrefs((p) => ({ ...p, rightOpen: true, rightTab: 'stash' }))
+      showToast('Moved to the Stash')
+    },
+    [updateScript, showToast],
+  )
+
+  const stashSelection = useCallback(() => {
+    if (!editor) return
+    const { from, to, empty } = editor.state.selection
+    if (empty) return
+    const content = cutRange(editor, from, to)
+    addToStash(content, previewText(content, 40))
+  }, [editor, addToStash])
+
+  const stashScene = useCallback(
+    (sceneIdx: number) => {
+      if (!editor) return
+      const r = sceneRanges(editor.state.doc)[sceneIdx]
+      if (!r) return
+      const content = cutRange(editor, r.from, r.to)
+      addToStash(content, r.heading || 'Untitled scene')
+    },
+    [editor, addToStash],
+  )
+
+  const restoreStash = useCallback(
+    (id: string, pos?: number) => {
+      if (!editor) return
+      const item = (scriptRef.current.stash ?? []).find((x) => x.id === id)
+      if (!item) return
+      const doc = editor.state.doc
+      const target = pos ?? editor.state.selection.to
+      let at = blockBoundary(doc, target, pos === undefined)
+      // A stashed scene goes back between scenes, never inside one.
+      if ((item.content[0] as { attrs?: { type?: string } })?.attrs?.type === 'scene') {
+        const ranges = sceneRanges(doc)
+        const r = ranges.find((x) => target >= x.from && target < x.to)
+        if (r) {
+          const onHeading = target <= r.from + doc.nodeAt(r.from)!.nodeSize
+          at = onHeading && pos !== undefined ? r.from : r.to
+        }
+      }
+      insertBlocks(editor, item.content, at)
+      updateScript({ stash: (scriptRef.current.stash ?? []).filter((x) => x.id !== id) })
+      showToast(`Put "${item.title || 'snippet'}" back in the script`)
+    },
+    [editor, updateScript, showToast],
+  )
+  stashDropRef.current = restoreStash
+  pasteToastRef.current = (n) => showToast(`Pasted ${n} screenplay elements with their formatting`)
+
+  /* ---------- Notes ---------- */
+  const locations = useMemo(() => {
+    const set = new Set<string>()
+    for (const s of scenes) {
+      const m = s.heading.match(/^(?:INT\.\/EXT\.|INT\.|EXT\.|EST\.|I\/E\.?)\s*(.*?)(?:\s+-\s+.*)?$/)
+      if (m?.[1]) set.add(m[1].trim())
+    }
+    return [...set]
+  }, [scenes])
 
   const switchScript = (s: Script) => {
     setScript(s)
@@ -522,6 +705,18 @@ export default function App() {
 
           <div className="flex-1" />
 
+          <div className="mr-2 flex rounded-lg bg-[var(--hover)] p-0.5" role="tablist" aria-label="View">
+            {(['script', 'split', 'board'] as const).map((v) => (
+              <button
+                key={v}
+                className={`rounded-md px-2.5 py-1 text-[12.5px] font-medium whitespace-nowrap ${prefs.view === v ? 'bg-[var(--panel)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}
+                onClick={() => setPrefs({ ...prefs, view: v, ...(v === 'split' ? { leftOpen: false, rightOpen: false } : {}) })}
+              >
+                {v === 'script' ? 'Script' : v === 'split' ? 'Split' : 'Beat Board'}
+              </button>
+            ))}
+          </div>
+
           <SprintTimer words={words} lines={totalLines} onDone={showToast} />
           <DailyGoal written={writtenToday} goal={prefs.dailyGoal} onGoal={(g) => setPrefs({ ...prefs, dailyGoal: g })} />
           <Popover
@@ -554,15 +749,15 @@ export default function App() {
           <button className="ui-btn ml-1 !bg-[var(--accent)] !text-white" onClick={() => setModal('export')}>
             <Download size={15} /> Export
           </button>
-          <button className={`ui-icon-btn ml-1 ${prefs.rightOpen ? 'active' : ''}`} title="Cast & colors" onClick={() => setPrefs({ ...prefs, rightOpen: !prefs.rightOpen })}>
+          <button className={`ui-icon-btn ml-1 ${prefs.rightOpen ? 'active' : ''}`} title="Cast, Stash & Notes" onClick={() => setPrefs({ ...prefs, rightOpen: !prefs.rightOpen })}>
             <PanelRight size={17} />
           </button>
         </header>
       )}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         {showLeft && (
-          <aside className="w-64 flex-none border-r border-[var(--border)] bg-[var(--panel-2)]">
+          <aside className={`sidebar-left ${prefs.view === 'split' ? 'sidebar-overlay' : ''} w-64 flex-none border-r border-[var(--border)] bg-[var(--panel-2)]`}>
             <SceneNavigator
               scenes={scenes}
               currentScene={currentScene}
@@ -570,12 +765,26 @@ export default function App() {
               onToggleNumbers={(v) => updateSettings({ sceneNumbers: v })}
               onJump={(i) => scrollToBlock(scenes[i].index)}
               onMove={moveScene}
+              onStash={stashScene}
             />
           </aside>
         )}
 
-        <main ref={scrollRef} className="thin-scroll relative min-w-0 flex-1 overflow-auto">
-          <div className="flex justify-center px-6 py-10">
+        {!focusMode && prefs.view !== 'script' && (
+          <section className={`min-w-0 border-r border-[var(--border)] bg-[var(--app)] ${prefs.view === 'board' ? 'flex-1' : 'w-[42%] flex-none'}`}>
+            <BeatBoard
+              board={board}
+              scenes={boardScenes}
+              compact={prefs.view === 'split'}
+              onChange={changeBoard}
+              onCreateFromScenes={createCardsFromScenes}
+              onJumpToScene={jumpToSceneId}
+            />
+          </section>
+        )}
+
+        <main ref={scrollRef} className={`thin-scroll relative min-w-0 flex-1 overflow-auto ${!focusMode && prefs.view === 'board' ? 'hidden' : ''}`}>
+          <div className="flex px-6 py-10" style={{ justifyContent: 'safe center' }}>
             <div className="paper" onMouseDown={(e) => {
               // Clicking the page margin focuses the editor.
               if (e.target === e.currentTarget) {
@@ -586,23 +795,47 @@ export default function App() {
               <EditorContent editor={editor} />
             </div>
           </div>
-          {editor && <FloatingToolbar editor={editor} />}
+          {editor && <FloatingToolbar editor={editor} onStash={stashSelection} />}
           {editor && <SuggestionMenu editor={editor} />}
         </main>
 
         {showRight && (
-          <aside className="w-72 flex-none border-l border-[var(--border)] bg-[var(--panel-2)]">
-            <CastPanel
-              cast={cast}
-              colors={script.cast}
-              settings={script.settings}
-              onColor={setCastColor}
-              onSettings={updateSettings}
-              onJump={(name) => {
-                const c = cast.find((x) => x.name === name)
-                if (c) scrollToBlock(c.firstBlock)
-              }}
-            />
+          <aside className={`sidebar-right ${prefs.view === 'split' ? 'sidebar-overlay' : ''} flex w-80 flex-none flex-col border-l border-[var(--border)] bg-[var(--panel-2)]`}>
+            <div className="flex flex-none gap-1 px-3 pt-3 pb-2">
+              {(['cast', 'stash', 'notes'] as const).map((t) => (
+                <button
+                  key={t}
+                  className={`ui-btn !h-7 flex-1 justify-center !text-[12.5px] ${prefs.rightTab === t ? 'active' : 'text-[var(--muted)]'}`}
+                  onClick={() => setPrefs({ ...prefs, rightTab: t })}
+                >
+                  {t === 'cast' ? 'Cast' : t === 'stash' ? `Stash${stash.length ? ` ${stash.length}` : ''}` : 'Notes'}
+                </button>
+              ))}
+            </div>
+            <div className="min-h-0 flex-1">
+              {prefs.rightTab === 'cast' && (
+                <CastPanel
+                  cast={cast}
+                  colors={script.cast}
+                  settings={script.settings}
+                  onColor={setCastColor}
+                  onSettings={updateSettings}
+                  onJump={(name) => {
+                    const c = cast.find((x) => x.name === name)
+                    if (c) scrollToBlock(c.firstBlock)
+                  }}
+                />
+              )}
+              {prefs.rightTab === 'stash' && <StashPanel items={stash} onChange={(items) => updateScript({ stash: items })} onInsert={(id) => restoreStash(id)} />}
+              {prefs.rightTab === 'notes' && (
+                <NotesPanel
+                  notes={script.notes as StoryNotes}
+                  characters={cast.map((c) => c.name)}
+                  locations={locations}
+                  onChange={(notes) => updateScript({ notes })}
+                />
+              )}
+            </div>
           </aside>
         )}
       </div>

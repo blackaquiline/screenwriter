@@ -1,4 +1,4 @@
-import type { Script } from './types'
+import { defaultBoard, defaultNotes, type Script } from './types'
 import { blankScript, sampleScript } from './sample'
 
 /**
@@ -35,9 +35,19 @@ function writeIndex(list: ScriptMeta[]) {
 export function loadScript(id: string): Script | null {
   try {
     const raw = localStorage.getItem(scriptKey(id))
-    return raw ? (JSON.parse(raw) as Script) : null
+    return raw ? normalizeScript(JSON.parse(raw) as Script) : null
   } catch {
     return null
+  }
+}
+
+/** Fill in fields added after a script was first saved. */
+export function normalizeScript(s: Script): Script {
+  return {
+    ...s,
+    board: s.board ?? defaultBoard(),
+    stash: s.stash ?? [],
+    notes: { ...defaultNotes(), ...(s.notes ?? {}) },
   }
 }
 
@@ -55,7 +65,7 @@ export function deleteScript(id: string) {
 }
 
 export function createScript(kind: 'blank' | 'sample' = 'blank'): Script {
-  const s = kind === 'sample' ? sampleScript(newId()) : blankScript(newId())
+  const s = normalizeScript(kind === 'sample' ? sampleScript(newId()) : blankScript(newId()))
   saveScript(s)
   return s
 }
@@ -82,13 +92,15 @@ export interface Prefs {
   theme: Theme
   leftOpen: boolean
   rightOpen: boolean
+  rightTab: 'cast' | 'stash' | 'notes'
+  view: 'script' | 'split' | 'board'
   dailyGoal: number
 }
 
 const PREFS_KEY = 'sw:prefs'
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { theme: 'light', leftOpen: true, rightOpen: true, dailyGoal: 3 }
+  const d: Prefs = { theme: 'light', leftOpen: true, rightOpen: true, rightTab: 'cast', view: 'script', dailyGoal: 3 }
   try {
     return { ...d, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') }
   } catch {

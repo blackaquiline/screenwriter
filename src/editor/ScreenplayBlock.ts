@@ -97,6 +97,12 @@ export const ScreenplayBlock = Node.create({
         parseHTML: (el) => el.getAttribute('data-type') ?? 'action',
         renderHTML: (attrs) => ({ 'data-type': attrs.type, class: `sp sp-${attrs.type}` }),
       },
+      /** Stable id for scene headings, so beat cards and the stash can refer to scenes. */
+      sid: {
+        default: null,
+        parseHTML: (el) => el.getAttribute('data-sid'),
+        renderHTML: (attrs) => (attrs.sid ? { 'data-sid': attrs.sid } : {}),
+      },
     }
   },
 
@@ -106,6 +112,33 @@ export const ScreenplayBlock = Node.create({
 
   renderHTML({ HTMLAttributes }) {
     return ['p', mergeAttributes(HTMLAttributes), 0]
+  },
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('sceneIds'),
+        // Every scene heading gets a unique id; duplicates (from splitting or pasting) get fresh ones.
+        appendTransaction: (trs, _old, state) => {
+          if (!trs.some((t) => t.docChanged || t.getMeta('ensureSceneIds'))) return null
+          const seen = new Set<string>()
+          let tr = state.tr
+          let changed = false
+          state.doc.forEach((node, pos) => {
+            if (node.attrs.type !== 'scene') return
+            let sid = node.attrs.sid as string | null
+            if (!sid || seen.has(sid)) {
+              sid = Math.random().toString(36).slice(2, 10)
+              tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, sid })
+              changed = true
+            }
+            seen.add(sid)
+          })
+          if (!changed) return null
+          return tr.setMeta('addToHistory', false)
+        },
+      }),
+    ]
   },
 
   addCommands() {

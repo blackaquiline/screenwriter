@@ -105,6 +105,9 @@ export interface Script {
   content: unknown
   settings: ScriptSettings
   cast: Record<string, CastColor>
+  board?: BeatBoard
+  stash?: StashItem[]
+  notes?: StoryNotes
   createdAt: number
   updatedAt: number
 }
@@ -135,3 +138,77 @@ export const HIGHLIGHT_COLORS = [
   { name: 'Purple', value: '#e4d8ff' },
   { name: 'Orange', value: '#ffdcbf' },
 ]
+
+/* ---------- Phase 2: story development ---------- */
+
+export interface Storyline {
+  id: string
+  name: string
+  color: string
+}
+
+export interface Act {
+  id: string
+  title: string
+}
+
+export interface BeatCard {
+  id: string
+  actId: string
+  title: string
+  synopsis: string
+  storylineId?: string
+  /** Stable id of a scene heading this card stands for. */
+  sceneId?: string
+}
+
+export interface BeatBoard {
+  acts: Act[]
+  cards: BeatCard[]
+  storylines: Storyline[]
+  /** When on, reordering linked cards reorders the scenes in the script. */
+  syncOrder: boolean
+}
+
+export interface StashItem {
+  id: string
+  title: string
+  /** Block nodes as TipTap JSON. */
+  content: unknown[]
+  createdAt: number
+}
+
+export interface Note {
+  id: string
+  title: string
+  body: string
+}
+
+export type NoteTab = 'characters' | 'locations' | 'general'
+
+export type StoryNotes = Record<NoteTab, Note[]>
+
+export const STORYLINE_COLORS = ['#3e63dd', '#e5484d', '#2f9e64', '#f76b15', '#8e4ec6', '#0f9b8e', '#d6409f', '#b58900']
+
+export const uid = () => Math.random().toString(36).slice(2, 10)
+
+export function defaultBoard(): BeatBoard {
+  return {
+    acts: [
+      { id: uid(), title: 'Act One' },
+      { id: uid(), title: 'Act Two' },
+      { id: uid(), title: 'Act Three' },
+    ],
+    cards: [],
+    storylines: [
+      { id: uid(), name: 'A Story', color: STORYLINE_COLORS[0] },
+      { id: uid(), name: 'B Story', color: STORYLINE_COLORS[1] },
+      { id: uid(), name: 'C Story', color: STORYLINE_COLORS[2] },
+    ],
+    syncOrder: true,
+  }
+}
+
+export function defaultNotes(): StoryNotes {
+  return { characters: [], locations: [], general: [] }
+}

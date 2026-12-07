@@ -43,10 +43,13 @@ docs/ROADMAP.md           This file
 - Export: PDF (title page, scene numbers, colored or clean) and Fountain; Import: Fountain
 - Light, dark and sepia themes; multiple scripts saved on the device
 
-## Phase 2 (next)
-- Beat Board: index cards (title, synopsis, storyline color) grouped by act/sequence, drag-and-drop, sync with scene order, split-screen view
-- The Stash: right drawer for cut text and scenes, titled and editable, drag back into the script
-- Story Notes: Characters, Locations, General
+## Phase 2 (built)
+- Beat Board view and Split view: index cards with title, synopsis and storyline tag, grouped by act; drag and drop between acts; "Cards from scenes"; optional "Reorder script with cards"; scene moves in the navigator re-sort linked cards
+- The Stash: stash a selection (toolbar) or a whole scene (navigator); titled, editable snippets; drag back onto the page or put back at the cursor
+- Story Notes: Characters, Locations, General tabs, with one-click notes for cast and locations found in the script
+- Smart paste: screenplay text copied from Arc Studio, Final Draft, WriterDuet, Celtx, Google Docs, PDFs or Fountain keeps its elements
+- Stable scene ids (block attr `sid`) so cards and stash items can refer to scenes
+- Sidebars float over the page on narrow windows and in Split view
 
 ## Phase 3
 - Draft history: autosave snapshots, named drafts, side-by-side diff and restore
