@@ -51,12 +51,15 @@ docs/ROADMAP.md           This file
 - Stable scene ids (block attr `sid`) so cards and stash items can refer to scenes
 - Sidebars float over the page on narrow windows and in Split view
 
-## Phase 3
-- Draft history: autosave snapshots, named drafts, side-by-side diff and restore
-- Script Insights: page count, runtime, scene lengths, dialogue distribution chart
-- Breakdown tagging (Cast, Props, Wardrobe, VFX, Locations) and scene breakdown report
-- Table Read via Web Speech API with a voice per character
+## Phase 3 (built)
+- Drafts & snapshots (Tools menu): named snapshots in IndexedDB, one automatic snapshot per day, side-by-side diff, restore single lines or a whole draft
+- Script insights: pages, runtime, scenes, speaking roles, words, dialogue share, who speaks the most, scene lengths
+- Breakdown tagging: select text > Tag > Cast/Props/Wardrobe/VFX/Locations; Scene breakdown table with CSV download (speaking characters are added to Cast automatically)
+- Table read: Web Speech API, narrator plus a distinct voice (or pitch) per character, voice picker, speed, starts at the cursor
+- Anchored comments: select text > Comment; threads in the right margin beside their text; reply, resolve, delete
+- Final Draft (.fdx) import and export (also the way to move scripts to and from Arc Studio)
+- Google Drive backup and restore (drive.file scope; needs a Google OAuth client ID, set up once in the app)
 
 ## Later
-- `.fdx` (Final Draft) import/export, anchored comments
 - Cloud sync and accounts (Cloudflare D1/KV, or Supabase)
+- Dual dialogue, revision colors/marks, title page templates

@@ -1,10 +1,12 @@
 import type { Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
-import { Archive, Bold, Italic, Underline } from 'lucide-react'
-import { HIGHLIGHT_COLORS, TEXT_COLORS } from '../lib/types'
+import { Archive, Bold, Italic, MessageSquarePlus, Tag, Underline } from 'lucide-react'
+import { useState } from 'react'
+import { BREAKDOWN_CATEGORIES, HIGHLIGHT_COLORS, TEXT_COLORS } from '../lib/types'
 
 /** Minimal toolbar that floats above any text selection. */
-export function FloatingToolbar({ editor, onStash }: { editor: Editor; onStash: () => void }) {
+export function FloatingToolbar({ editor, onStash, onComment }: { editor: Editor; onStash: () => void; onComment: () => void }) {
+  const [tagOpen, setTagOpen] = useState(false)
   const attrs = editor.getAttributes('textStyle')
   const btn = (active: boolean) => `ui-icon-btn !w-7 !h-7 ${active ? 'active' : ''}`
   return (
@@ -60,6 +62,42 @@ export function FloatingToolbar({ editor, onStash }: { editor: Editor; onStash: 
           </button>
         </div>
         <div className="mx-1 h-5 w-px bg-[var(--border)]" />
+        <div className="relative">
+          <button className={`ui-btn !h-7 !px-2 !text-[12.5px] ${tagOpen ? 'active' : ''}`} onClick={() => setTagOpen((o) => !o)} title="Tag for the production breakdown">
+            <Tag size={14} /> Tag
+          </button>
+          {tagOpen && (
+            <div className="ui-menu absolute top-full left-0 z-50 mt-1 w-40">
+              {BREAKDOWN_CATEGORIES.map((c) => (
+                <button
+                  key={c.id}
+                  className="ui-menu-item"
+                  onClick={() => {
+                    editor.chain().focus().setBreakdownTag(c.id).run()
+                    setTagOpen(false)
+                  }}
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: c.color }} />
+                    {c.label}
+                  </span>
+                </button>
+              ))}
+              <button
+                className="ui-menu-item text-[var(--muted)]"
+                onClick={() => {
+                  editor.chain().focus().unsetBreakdownTags().run()
+                  setTagOpen(false)
+                }}
+              >
+                Remove tags
+              </button>
+            </div>
+          )}
+        </div>
+        <button className="ui-btn !h-7 !px-2 !text-[12.5px]" onClick={onComment} title="Comment on this text">
+          <MessageSquarePlus size={14} /> Comment
+        </button>
         <button className="ui-btn !h-7 !px-2 !text-[12.5px]" onClick={onStash} title="Cut this into the Stash (nothing is deleted)">
           <Archive size={14} /> Stash
         </button>

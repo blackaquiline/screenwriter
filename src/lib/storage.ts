@@ -48,6 +48,8 @@ export function normalizeScript(s: Script): Script {
     board: s.board ?? defaultBoard(),
     stash: s.stash ?? [],
     notes: { ...defaultNotes(), ...(s.notes ?? {}) },
+    comments: s.comments ?? [],
+    voices: s.voices ?? {},
   }
 }
 

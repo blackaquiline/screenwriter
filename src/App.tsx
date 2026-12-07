@@ -10,6 +10,13 @@ import { Placeholder, UndoRedo } from '@tiptap/extensions'
 import { EditorContent, useEditor } from '@tiptap/react'
 import {
   ChevronDown,
+  BarChart3,
+  ClipboardList,
+  CloudUpload,
+  History,
+  MessageSquareText,
+  Mic,
+  Wrench,
   Download,
   FileText,
   Focus,
@@ -26,7 +33,13 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BeatBoard, orderByActs, syncCardsToScript, type BoardScene } from './components/BeatBoard'
+import { BreakdownModal, breakdownCsv, buildBreakdown } from './components/BreakdownModal'
 import { CastPanel } from './components/CastPanel'
+import { CommentsMargin } from './components/CommentsMargin'
+import { DraftsModal } from './components/DraftsModal'
+import { DriveModal } from './components/DriveModal'
+import { InsightsModal } from './components/InsightsModal'
+import { TableRead } from './components/TableRead'
 import { NotesPanel } from './components/NotesPanel'
 import { STASH_MIME, StashPanel } from './components/StashPanel'
 import { FloatingToolbar } from './components/FloatingToolbar'
@@ -43,6 +56,10 @@ import { suggestionPlugin } from './editor/suggestions'
 import { blockBoundary, cutRange, insertBlocks, previewText, reorderScenes, sceneRanges } from './editor/sceneOps'
 import { applyCastColors, blocksToJSON, detectCast, stripColors } from './lib/docModel'
 import { exportFountain, importFountain } from './lib/fountain'
+import { exportFdx, importFdx } from './lib/fdx'
+import * as gdrive from './lib/gdrive'
+import { listSnapshots, saveSnapshot } from './lib/snapshots'
+import { BreakdownTag, CommentAnchor } from './editor/marks'
 import { looksLikeScreenplay, parsePastedScreenplay } from './lib/pasteParser'
 import { blockText } from './lib/layout'
 import {
@@ -53,12 +70,14 @@ import {
   loadInitialScript,
   loadPrefs,
   loadScript,
+  normalizeScript,
+  newId,
   savePrefs,
   saveScript,
   type Prefs,
   type Theme,
 } from './lib/storage'
-import { ELEMENT_LABELS, ELEMENT_ORDER, PAGE, defaultBoard, uid, type BeatBoard as Board, type CastColor, type ElementType, type Script, type ScriptSettings, type StashItem, type StoryNotes } from './lib/types'
+import { ELEMENT_LABELS, ELEMENT_ORDER, PAGE, defaultBoard, uid, type BeatBoard as Board, type CastColor, type ElementType, type Script, type ScriptSettings, type CommentThread, type StashItem, type StoryNotes } from './lib/types'
 
 const Suggestions = Extension.create({
   name: 'screenplaySuggestions',
@@ -118,11 +137,17 @@ export default function App() {
     return window.innerWidth < 1100 ? { ...p, leftOpen: false, rightOpen: false } : p
   })
   const [focusMode, setFocusMode] = useState(false)
-  const [modal, setModal] = useState<'title' | 'export' | 'help' | null>(null)
+  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | null>(null)
+  const [tableRead, setTableRead] = useState(false)
+  const [activeComment, setActiveComment] = useState<string | null>(null)
+  const [showResolved, setShowResolved] = useState(false)
+  const [hideTags, setHideTags] = useState(false)
+  const paperRef = useRef<HTMLDivElement>(null)
+  const commentClickRef = useRef<((id: string | null) => void) | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [saved, setSaved] = useState(true)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
-  const [, setTick] = useState(0)
+  const [tick, setTick] = useState(0)
   const scriptRef = useRef(script)
   scriptRef.current = script
   const fileInput = useRef<HTMLInputElement>(null)
@@ -166,6 +191,8 @@ export default function App() {
         }),
         Suggestions,
         ScreenplayLayout,
+        BreakdownTag,
+        CommentAnchor,
       ],
       content: script.content as object,
       autofocus: 'end',
@@ -198,6 +225,12 @@ export default function App() {
           view.dispatch(tr.setMeta('ensureSceneIds', true).scrollIntoView())
           pasteToastRef.current?.(blocks.length)
           return true
+        },
+        handleClick: (view, pos) => {
+          const $pos = view.state.doc.resolve(pos)
+          const mark = [...($pos.marks() ?? []), ...($pos.nodeAfter?.marks ?? [])].find((m) => m.type.name === 'commentAnchor')
+          commentClickRef.current?.(mark ? (mark.attrs.id as string) : null)
+          return false
         },
         handleDrop: (view, event) => {
           const id = event.dataTransfer?.getData(STASH_MIME)
@@ -514,6 +547,106 @@ export default function App() {
     return [...set]
   }, [scenes])
 
+  /* ---------- Comments ---------- */
+  const threads: CommentThread[] = script.comments ?? []
+  const deleteThread = useCallback(
+    (id: string) => {
+      editor?.commands.removeCommentAnchor(id)
+      updateScript({ comments: (scriptRef.current.comments ?? []).filter((t) => t.id !== id) })
+      setActiveComment((a) => (a === id ? null : a))
+    },
+    [editor, updateScript],
+  )
+  const activateComment = useCallback(
+    (id: string | null) => {
+      setActiveComment((prev) => {
+        // A thread that never got a message is dropped when you move away from it.
+        if (prev && prev !== id) {
+          const t = (scriptRef.current.comments ?? []).find((x) => x.id === prev)
+          if (t && t.messages.length === 0) setTimeout(() => deleteThread(prev), 0)
+        }
+        return id
+      })
+    },
+    [deleteThread],
+  )
+  commentClickRef.current = (id) => {
+    if (id || activeComment) activateComment(id)
+  }
+  const addComment = useCallback(() => {
+    if (!editor) return
+    const { from, to, empty } = editor.state.selection
+    if (empty) return
+    const id = uid()
+    const quote = editor.state.doc.textBetween(from, to, ' ').slice(0, 80)
+    editor.chain().setCommentAnchor(id).setTextSelection(to).run()
+    updateScript({ comments: [...(scriptRef.current.comments ?? []), { id, quote, createdAt: Date.now(), resolved: false, messages: [] }] })
+    activateComment(id)
+  }, [editor, updateScript, activateComment])
+
+  /* ---------- Drafts ---------- */
+  const getContent = useCallback(() => (editor ? (editor.getJSON() as { content?: unknown[] }) : { content: [] }), [editor])
+  const restoreLine = useCallback(
+    (node: unknown, afterIndex: number) => {
+      if (!editor) return
+      const doc = editor.state.doc
+      let pos = 0
+      if (afterIndex >= 0) {
+        const i = Math.min(afterIndex, doc.childCount - 1)
+        let p = 0
+        for (let k = 0; k <= i; k++) p += doc.child(k).nodeSize
+        pos = p
+      }
+      insertBlocks(editor, [node], pos)
+      showToast('Line restored')
+    },
+    [editor, showToast],
+  )
+  const restoreDraft = useCallback(
+    async (content: unknown) => {
+      if (!editor) return
+      await saveSnapshot({ id: uid(), scriptId: scriptRef.current.id, name: 'Before restoring a draft', createdAt: Date.now(), content: editor.getJSON(), pages: pageCount, auto: true })
+      editor.commands.setContent(content as object)
+      editor.view.dispatch(editor.state.tr.setMeta('ensureSceneIds', true))
+      showToast('Draft restored. Your previous version was saved as a snapshot.')
+    },
+    [editor, pageCount, showToast],
+  )
+  // One automatic snapshot per script per day, the first time it is opened.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return
+    const id = scriptRef.current.id
+    const today = new Date().toDateString()
+    listSnapshots(id)
+      .then((snaps) => {
+        if (snaps.some((x) => x.auto && new Date(x.createdAt).toDateString() === today)) return
+        const pg = layoutKey.getState(editor.state)?.pagination.pages.length ?? 1
+        return saveSnapshot({ id: uid(), scriptId: id, name: `Start of ${new Date().toLocaleDateString()}`, createdAt: Date.now(), content: editor.getJSON(), pages: pg, auto: true })
+      })
+      .catch(() => {})
+  }, [editor])
+
+  /* ---------- Google Drive ---------- */
+  const backupToDrive = useCallback(async () => {
+    const current = { ...scriptRef.current, content: editor?.getJSON() ?? scriptRef.current.content }
+    const ids = await gdrive.backup(current.titlePage.title, JSON.stringify({ app: 'screenwriter', version: 1, script: current }), exportFountain(blocks, current.titlePage, current.settings.sceneNumbers), current.drive ?? {})
+    updateScript({ drive: ids })
+    showToast('Backed up to Google Drive')
+  }, [editor, blocks, updateScript, showToast])
+  const restoreFromDrive = useCallback(
+    (raw: string) => {
+      const data = JSON.parse(raw) as { script?: Script }
+      if (!data.script) throw new Error('That file is not a Screenwriter backup.')
+      const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, updatedAt: Date.now() })
+      s.titlePage = { ...s.titlePage, title: `${s.titlePage.title || 'Untitled'} (from Drive)` }
+      saveScript(s)
+      setScript(s)
+      setModal(null)
+      showToast('Backup opened as a new script')
+    },
+    [showToast],
+  )
+
   const switchScript = (s: Script) => {
     setScript(s)
     saveScript(s)
@@ -521,7 +654,14 @@ export default function App() {
 
   const onImport = async (file: File) => {
     const text = await file.text()
-    const { titlePage, blocks: imported } = importFountain(text)
+    let parsed: { titlePage: Partial<Script['titlePage']>; blocks: ReturnType<typeof importFountain>['blocks'] }
+    try {
+      parsed = /\.fdx$/i.test(file.name) || text.trimStart().startsWith('<?xml') ? importFdx(text) : importFountain(text)
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Could not read that file')
+      return
+    }
+    const { titlePage, blocks: imported } = parsed
     const s = createScript('blank')
     s.titlePage = { ...s.titlePage, title: file.name.replace(/\.[^.]+$/, ''), ...titlePage }
     s.content = blocksToJSON(imported)
@@ -544,6 +684,12 @@ export default function App() {
       clean: script.settings.exportClean,
     })
     await download(`${safeName(script.titlePage.title)}.pdf`, blob)
+    setModal(null)
+  }
+
+  const onFdx = () => {
+    const text = exportFdx(blocks, script.titlePage, script.settings.sceneNumbers)
+    download(`${safeName(script.titlePage.title)}.fdx`, new Blob([text], { type: 'application/xml' }))
     setModal(null)
   }
 
@@ -655,7 +801,7 @@ export default function App() {
                   }}
                 >
                   <span className="flex items-center gap-2">
-                    <Upload size={14} /> Import .fountain…
+                    <Upload size={14} /> Import .fdx or .fountain…
                   </span>
                 </button>
                 {window.self === window.top && (
@@ -717,6 +863,45 @@ export default function App() {
             ))}
           </div>
 
+          <Popover
+            align="right"
+            className="w-64"
+            title="Tools"
+            trigger={() => (
+              <span className="ui-btn">
+                <Wrench size={15} /> Tools
+              </span>
+            )}
+          >
+            {(close) => {
+              const item = (icon: React.ReactNode, label: string, onClick: () => void, hint?: string) => (
+                <button
+                  className="ui-menu-item"
+                  onClick={() => {
+                    onClick()
+                    close()
+                  }}
+                >
+                  <span className="flex items-center gap-2">
+                    {icon} {label}
+                  </span>
+                  {hint && <span className="kbd">{hint}</span>}
+                </button>
+              )
+              return (
+                <div>
+                  {item(<History size={14} />, 'Drafts & snapshots…', () => setModal('drafts'))}
+                  {item(<BarChart3 size={14} />, 'Script insights…', () => setModal('insights'))}
+                  {item(<ClipboardList size={14} />, 'Scene breakdown…', () => setModal('breakdown'))}
+                  {item(<Mic size={14} />, 'Table read', () => setTableRead(true))}
+                  {item(<CloudUpload size={14} />, 'Back up to Google Drive…', () => setModal('drive'), script.drive?.lastBackup ? 'saved' : undefined)}
+                  <div className="my-1 h-px bg-[var(--border)]" />
+                  {item(<MessageSquareText size={14} />, showResolved ? 'Hide resolved comments' : 'Show resolved comments', () => setShowResolved((v) => !v), String(threads.filter((t) => t.resolved).length))}
+                  {item(<ClipboardList size={14} />, hideTags ? 'Show breakdown tags' : 'Hide breakdown tags', () => setHideTags((v) => !v))}
+                </div>
+              )
+            }}
+          </Popover>
           <SprintTimer words={words} lines={totalLines} onDone={showToast} />
           <DailyGoal written={writtenToday} goal={prefs.dailyGoal} onGoal={(g) => setPrefs({ ...prefs, dailyGoal: g })} />
           <Popover
@@ -784,8 +969,8 @@ export default function App() {
         )}
 
         <main ref={scrollRef} className={`thin-scroll relative min-w-0 flex-1 overflow-auto ${!focusMode && prefs.view === 'board' ? 'hidden' : ''}`}>
-          <div className="flex px-6 py-10" style={{ justifyContent: 'safe center' }}>
-            <div className="paper" onMouseDown={(e) => {
+          <div className={`flex gap-4 px-6 py-10 ${hideTags ? 'hide-tags' : ''}`} style={{ justifyContent: 'safe center' }}>
+            <div className="paper" ref={paperRef} onMouseDown={(e) => {
               // Clicking the page margin focuses the editor.
               if (e.target === e.currentTarget) {
                 e.preventDefault()
@@ -794,8 +979,20 @@ export default function App() {
             }}>
               <EditorContent editor={editor} />
             </div>
+            {!focusMode && threads.some((t) => showResolved || !t.resolved) && (
+              <CommentsMargin
+                threads={threads}
+                activeId={activeComment}
+                showResolved={showResolved}
+                paperRef={paperRef}
+                tick={tick}
+                onActivate={activateComment}
+                onChange={(t) => updateScript({ comments: t })}
+                onDelete={deleteThread}
+              />
+            )}
           </div>
-          {editor && <FloatingToolbar editor={editor} onStash={stashSelection} />}
+          {editor && <FloatingToolbar editor={editor} onStash={stashSelection} onComment={addComment} />}
           {editor && <SuggestionMenu editor={editor} />}
         </main>
 
@@ -863,7 +1060,7 @@ export default function App() {
       <input
         ref={fileInput}
         type="file"
-        accept=".fountain,.spmd,.txt,text/plain"
+        accept=".fountain,.spmd,.txt,.fdx,text/plain"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0]
@@ -873,8 +1070,47 @@ export default function App() {
       />
 
       {modal === 'title' && <TitlePageModal value={script.titlePage} onSave={(t) => updateScript({ titlePage: t })} onClose={() => setModal(null)} />}
-      {modal === 'export' && <ExportModal settings={script.settings} onSettings={updateSettings} onPdf={onPdf} onFountain={onFountain} onClose={() => setModal(null)} />}
+      {modal === 'export' && <ExportModal settings={script.settings} onSettings={updateSettings} onPdf={onPdf} onFountain={onFountain} onFdx={onFdx} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpModal onClose={() => setModal(null)} />}
+      {modal === 'drafts' && (
+        <DraftsModal scriptId={script.id} pages={pageCount} getContent={getContent} onRestoreLine={restoreLine} onRestoreDraft={restoreDraft} onClose={() => setModal(null)} />
+      )}
+      {modal === 'insights' && pagination && (
+        <InsightsModal
+          blocks={blocks}
+          pagination={pagination}
+          castColors={script.cast}
+          onJumpToBlock={(i) => {
+            setModal(null)
+            scrollToBlock(i)
+          }}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === 'breakdown' && editor && (
+        <BreakdownModal
+          scenes={buildBreakdown(editor.state.doc)}
+          onJumpToBlock={(i) => {
+            setModal(null)
+            scrollToBlock(i)
+          }}
+          onDownload={() => download(`${safeName(script.titlePage.title)}_breakdown.csv`, new Blob([breakdownCsv(buildBreakdown(editor.state.doc))], { type: 'text/csv' }))}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === 'drive' && <DriveModal lastBackup={script.drive?.lastBackup} onBackup={backupToDrive} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
+      {tableRead && editor && (
+        <TableRead
+          editor={editor}
+          blocks={blocks}
+          positions={positions}
+          startBlock={cursorBlock}
+          cast={cast.map((c) => c.name)}
+          saved={script.voices ?? {}}
+          onSaveVoices={(voices) => updateScript({ voices })}
+          onClose={() => setTableRead(false)}
+        />
+      )}
 
       {toast && (
         <div className="fixed bottom-12 left-1/2 z-[200] -translate-x-1/2 rounded-lg bg-[#1d1f23] px-4 py-2.5 text-[13px] text-white shadow-xl">{toast}</div>

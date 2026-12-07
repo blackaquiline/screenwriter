@@ -54,12 +54,14 @@ export function ExportModal({
   onSettings,
   onPdf,
   onFountain,
+  onFdx,
   onClose,
 }: {
   settings: ScriptSettings
   onSettings: (s: Partial<ScriptSettings>) => void
   onPdf: (includeTitle: boolean) => void
   onFountain: () => void
+  onFdx: () => void
   onClose: () => void
 }) {
   const [includeTitle, setIncludeTitle] = useState(true)
@@ -82,9 +84,12 @@ export function ExportModal({
         <button className="ui-btn !h-10 justify-center border border-[var(--border)]" onClick={onFountain}>
           Download .fountain
         </button>
+        <button className="ui-btn col-span-2 !h-10 justify-center border border-[var(--border)]" onClick={onFdx}>
+          Download Final Draft (.fdx), opens in Final Draft and Arc Studio
+        </button>
       </div>
       <p className="mt-3 text-[11.5px] leading-relaxed text-[var(--muted)]">
-        Fountain is plain text, so colors are not included. Bold, italic and underline are kept.
+        Fountain and Final Draft files don't carry colors. Bold, italic and underline are kept.
       </p>
     </Modal>
   )

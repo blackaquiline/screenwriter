@@ -443,3 +443,38 @@ body {
     right: 0;
   }
 }
+
+/* Breakdown tags */
+.bd-tag {
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.bd-tag[data-bd='cast'] { text-decoration-color: #e5484d; }
+.bd-tag[data-bd='props'] { text-decoration-color: #8e4ec6; }
+.bd-tag[data-bd='wardrobe'] { text-decoration-color: #0f9b8e; }
+.bd-tag[data-bd='vfx'] { text-decoration-color: #3e63dd; }
+.bd-tag[data-bd='locations'] { text-decoration-color: #2f9e64; }
+.hide-tags .bd-tag { text-decoration: none; }
+
+/* Comment anchors */
+.comment-anchor {
+  background: rgba(255, 196, 0, 0.22);
+  border-bottom: 2px solid rgba(240, 170, 0, 0.8);
+  cursor: pointer;
+}
+.comment-anchor.active,
+[data-active-comment] .comment-anchor.active {
+  background: rgba(255, 196, 0, 0.45);
+}
+.hide-resolved-anchors .comment-anchor.resolved {
+  background: none;
+  border-bottom: none;
+}
+
+/* Table read: the line being read */
+.sp.reading {
+  background: var(--accent-soft);
+  box-shadow: -8px 0 0 var(--accent-soft), 8px 0 0 var(--accent-soft);
+  border-radius: 2px;
+}

@@ -108,6 +108,11 @@ export interface Script {
   board?: BeatBoard
   stash?: StashItem[]
   notes?: StoryNotes
+  comments?: CommentThread[]
+  /** Table read voice per character (and "__narrator__"), by voiceURI. */
+  voices?: Record<string, string>
+  /** Google Drive backup file ids. */
+  drive?: { jsonId?: string; fountainId?: string; lastBackup?: number }
   createdAt: number
   updatedAt: number
 }
@@ -211,4 +216,30 @@ export function defaultBoard(): BeatBoard {
 
 export function defaultNotes(): StoryNotes {
   return { characters: [], locations: [], general: [] }
+}
+
+/* ---------- Phase 3 ---------- */
+
+export type BreakdownCategory = 'cast' | 'props' | 'wardrobe' | 'vfx' | 'locations'
+
+export const BREAKDOWN_CATEGORIES: { id: BreakdownCategory; label: string; color: string }[] = [
+  { id: 'cast', label: 'Cast', color: '#e5484d' },
+  { id: 'props', label: 'Props', color: '#8e4ec6' },
+  { id: 'wardrobe', label: 'Wardrobe', color: '#0f9b8e' },
+  { id: 'vfx', label: 'VFX', color: '#3e63dd' },
+  { id: 'locations', label: 'Locations', color: '#2f9e64' },
+]
+
+export interface CommentMessage {
+  id: string
+  text: string
+  at: number
+}
+
+export interface CommentThread {
+  id: string
+  quote: string
+  createdAt: number
+  resolved: boolean
+  messages: CommentMessage[]
 }
