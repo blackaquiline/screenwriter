@@ -109,19 +109,21 @@ body {
   font-size: 12pt;
   line-height: 12pt;
 }
-/* Link in the first page's top margin that opens the cover page editor. */
+/* Link above the first page that opens the cover page editor. */
 .paper {
   position: relative;
 }
 .cover-link {
   position: absolute;
-  top: 0.4in;
-  left: 1.5in;
+  /* Centered in the gap above the first page. */
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 2px 6px;
-  margin-left: -6px;
   border-radius: 4px;
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 12px;
@@ -135,7 +137,7 @@ body {
 .cover-link:focus-visible {
   opacity: 1;
   color: var(--accent);
-  background: var(--app);
+  background: var(--panel);
 }
 @media print {
   .cover-link {
