@@ -151,7 +151,9 @@ export default function App() {
   const [prefs, setPrefs] = useState<Prefs>(() => {
     const p = loadPrefs()
     // Small screens start with the sidebars tucked away.
-    return window.innerWidth < 1100 ? { ...p, leftOpen: false, rightOpen: false } : p
+    if (window.innerWidth < 1100) return { ...p, leftOpen: false, rightOpen: false }
+    // The Script view always opens with the Navigator and Cast/Notes panels showing.
+    return p.view === 'script' ? { ...p, leftOpen: true, rightOpen: true } : p
   })
   const [focusMode, setFocusMode] = useState(false)
   const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | null>(null)
@@ -999,7 +1001,7 @@ export default function App() {
               <button
                 key={v}
                 className={`rounded-md px-2.5 py-1 text-[12.5px] font-medium whitespace-nowrap ${prefs.view === v ? 'bg-[var(--panel)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}
-                onClick={() => setPrefs({ ...prefs, view: v, ...(v === 'split' ? { leftOpen: false, rightOpen: false } : {}) })}
+                onClick={() => setPrefs({ ...prefs, view: v, ...(v === 'split' ? { leftOpen: false, rightOpen: false } : v === 'script' ? { leftOpen: true, rightOpen: true } : {}) })}
               >
                 {v === 'script' ? 'Script' : v === 'split' ? 'Split' : 'Beat Board'}
               </button>
