@@ -112,6 +112,9 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     [isMac ? '⌘ + Shift + H' : 'Ctrl + H', 'Find and replace. Replace all is one step, so one undo brings everything back'],
     ['Enter / Shift + Enter', 'In the find box: next / previous match (also F3 or ' + MOD + ' + G)'],
     [`${MOD} + Shift + F`, 'Toggle focus mode (Esc leaves it)'],
+    [`${MOD} + ${isMac ? 'Option' : 'Alt'} + M`, 'Comment on the selected text'],
+    ['Right-click a word', 'Synonyms, element, alts, formatting, read aloud, beat, comment, scene numbers'],
+    ['Shift + right-click', "The browser's own menu, with spelling suggestions"],
   ]
   return (
     <Modal title="Keyboard shortcuts" onClose={onClose} width={560}>

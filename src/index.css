@@ -555,3 +555,15 @@ body {
   border-color: transparent;
   color: var(--accent);
 }
+
+/* Paragraphs with alts (right-click > Alts): a small marker in the left margin. */
+.sp[data-alts]:not([data-scene-number])::after {
+  content: '⇄';
+  position: absolute;
+  top: 0;
+  right: calc(100% + 0.12in);
+  font-size: 10px;
+  line-height: 12pt;
+  color: var(--accent);
+  pointer-events: none;
+}

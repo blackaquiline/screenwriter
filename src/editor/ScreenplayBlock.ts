@@ -103,6 +103,12 @@ export const ScreenplayBlock = Node.create({
         parseHTML: (el) => el.getAttribute('data-sid'),
         renderHTML: (attrs) => (attrs.sid ? { 'data-sid': attrs.sid } : {}),
       },
+      /** Alternate versions of this paragraph (see editor/alts.ts). Only the count reaches the DOM, for the margin marker. */
+      alts: {
+        default: null,
+        parseHTML: () => null,
+        renderHTML: (attrs) => (Array.isArray(attrs.alts) && attrs.alts.length ? { 'data-alts': String(attrs.alts.length) } : {}),
+      },
     }
   },
 
