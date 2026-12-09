@@ -110,7 +110,8 @@ const html = (body: string, status = 200, headers: Record<string, string> = {}) 
 
 function loginPage(error = ''): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in · Screenwriter</title>
+<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>Sign in · WP Screenwriter</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#eef0f3,#121316);--card:light-dark(#fff,#1a1b1f);--ink:light-dark(#1d1f23,#e6e7ea);--muted:light-dark(#6b7079,#9b9fa8);--line:light-dark(#e3e5e8,#2b2d33);--accent:light-dark(#3e63dd,#7c98ff)}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
@@ -120,14 +121,16 @@ label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:14p
 input{width:100%;font:16px/1.3 inherit;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--ink);outline:none}input:focus{border-color:var(--accent)}
 button{width:100%;margin-top:22px;height:44px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:600 15px inherit;cursor:pointer}
 .alt{display:block;text-align:center;margin-top:14px;font-size:13px;color:var(--muted);text-decoration:none}.alt:hover{color:var(--accent)}
+.note{text-align:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .err{background:#e5484d1a;color:#e5484d;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:6px}
 </style></head><body>
 <form method="post" action="/login">
-<h1>SCREENWRITER</h1><p>Sign in to keep writing.</p>
+<h1>WP SCREENWRITER</h1><p>Sign in to keep writing.</p>
 ${error ? `<div class="err">${error}</div>` : ''}
 <label for="u">Username</label><input id="u" name="username" autocomplete="username" autofocus required>
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
 <button type="submit">Sign in</button>
+<div class="note">For a free account, contact the admin.</div>
 <a class="alt" href="/">← Back</a>
 </form></body></html>`
 }
@@ -138,7 +141,7 @@ export default {
 
     if (!env.AUTH_USER || !env.AUTH_PASSWORD) {
       return html(
-        '<!doctype html><meta charset="utf-8"><title>Screenwriter</title><body style="font:15px system-ui;padding:40px;max-width:520px">' +
+        '<!doctype html><meta charset="utf-8"><link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><title>WP Screenwriter</title><body style="font:15px system-ui;padding:40px;max-width:520px">' +
           '<h2>Login is not set up yet</h2><p>Add the secrets <code>AUTH_USER</code> and <code>AUTH_PASSWORD</code> to this Worker in the Cloudflare dashboard ' +
           '(Settings &gt; Variables and Secrets), then reload.</p>',
         503,
@@ -193,7 +196,7 @@ export default {
     if (url.pathname === '/' && !signedIn) return html(landingPage())
     if (url.pathname === '/home' || url.pathname === '/home/') return html(landingPage(signedIn))
     if (url.pathname === '/write/') return Response.redirect(new URL('/write', url).toString(), 301)
-    const isPublic = url.pathname === '/write' || url.pathname.startsWith('/assets/') || url.pathname === '/favicon.ico'
+    const isPublic = url.pathname === '/write' || url.pathname.startsWith('/assets/') || ['/favicon.ico', '/favicon.svg', '/apple-touch-icon.png'].includes(url.pathname)
 
     if (isPublic) {
       const assetReq = url.pathname === '/write' ? new Request(new URL('/', url), request) : request
@@ -276,12 +279,13 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
 }
 
 function notAllowedPage(): string {
-  return '<!doctype html><meta charset="utf-8"><title>Screenwriter</title><body style="font:15px system-ui;padding:40px;max-width:520px">' +
+  return '<!doctype html><meta charset="utf-8"><link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><title>WP Screenwriter</title><body style="font:15px system-ui;padding:40px;max-width:520px">' +
     '<h2>Only the admin can open this page</h2><p><a href="/">Back to my scripts</a></p>'
 }
 
 const LANDING = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Screenwriter · Write your screenplay in the browser</title>
+<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>WP Screenwriter · Write your screenplay in the browser</title>
 <meta name="description" content="A free, fast screenwriting app in your browser. Industry-standard formatting, beat board, character colors, PDF, Fountain and Final Draft export. No sign-up needed.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -309,7 +313,7 @@ h1{font:700 clamp(34px,5vw,52px)/1.05 Inter,sans-serif;letter-spacing:-.02em;mar
 footer{border-top:1px solid var(--line);color:var(--muted);font-size:13px;text-align:center;padding:24px}
 @media(max-width:820px){.hero{grid-template-columns:1fr}.page{transform:none}}
 </style></head><body>
-<header><span class="logo">SCREENWRITER</span><a class="signin" href="/login">Sign in</a></header>
+<header><span class="logo">WP SCREENWRITER</span><a class="signin" href="/login">Sign in</a></header>
 <section class="hero">
   <div>
     <h1>Write your screenplay. Right here, right now.</h1>
@@ -335,5 +339,5 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:13px;text-a
   <div><h3>Outline visually</h3><p>A beat board of index cards by act, a stash for cut scenes, and notes for characters and locations.</p></div>
   <div><h3>Take it anywhere</h3><p>Export PDF, Fountain or Final Draft files. Import Final Draft and Fountain, or paste from other apps.</p></div>
 </section>
-<footer>Screenwriter · Your scripts stay in your browser unless you download or back them up.</footer>
+<footer>WP Screenwriter · Your scripts stay in your browser unless you download or back them up.</footer>
 </body></html>`
