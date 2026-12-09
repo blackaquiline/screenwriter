@@ -42,6 +42,22 @@ function endSpacer(lines: number): HTMLElement {
   return el
 }
 
+/**
+ * A character's emoji beside their cue. It takes no width, so line wrapping and page
+ * breaks stay exactly as they print: it sits in the empty space to the left of the name.
+ * Mentions in action and dialogue get the color only, since a badge there crowds the text.
+ */
+function emojiWidget(emoji: string, where: 'cue' | 'text'): HTMLElement {
+  const el = document.createElement('span')
+  el.className = `cast-emoji cast-emoji-${where}`
+  el.contentEditable = 'false'
+  el.setAttribute('aria-hidden', 'true')
+  const inner = document.createElement('span')
+  inner.textContent = emoji
+  el.appendChild(inner)
+  return el
+}
+
 function escapeHtml(s: string) {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 }
@@ -95,11 +111,11 @@ function build(state: EditorState): LayoutState {
     })
   }
 
-  // Automatic character name colors.
+  // Automatic character name colors and emoji.
   if (bridge.autoColor) {
     const cast = bridge.cast
-    const colored = Object.keys(cast).filter((n) => cast[n].color || cast[n].bg)
-    if (colored.length) {
+    const styled = Object.keys(cast).filter((n) => cast[n].color || cast[n].bg || cast[n].emoji)
+    if (styled.length) {
       const style = (name: string) => {
         const c = cast[name]
         const s: string[] = []
@@ -107,18 +123,24 @@ function build(state: EditorState): LayoutState {
         if (c.bg) s.push(`background-color:${c.bg}`)
         return s.join(';')
       }
+      const mark = (from: number, to: number, name: string, where: 'cue' | 'text') => {
+        const c = cast[name]
+        if (c.emoji && where === 'cue') {
+          const emoji = c.emoji
+          decos.push(
+            Decoration.widget(from, () => emojiWidget(emoji, where), { side: -1, key: `emoji-${where}-${emoji}`, ignoreSelection: true, marks: [] }),
+          )
+        }
+        if (c.color || c.bg) decos.push(Decoration.inline(from, to, { class: `auto-char${c.bg ? ' has-bg' : ''}`, style: style(name) }))
+      }
       blocks.forEach((b, i) => {
         const text = b.runs.map((r) => r.text).join('')
         const base = positions[i] + 1
         if (b.type === 'character') {
           const m = cueNameRange(text)
-          if (m && cast[m.name] && (cast[m.name].color || cast[m.name].bg)) {
-            decos.push(Decoration.inline(base + m.from, base + m.to, { class: `auto-char${cast[m.name].bg ? ' has-bg' : ''}`, style: style(m.name) }))
-          }
+          if (m && cast[m.name] && styled.includes(m.name)) mark(base + m.from, base + m.to, m.name, 'cue')
         } else if (bridge.autoColorInText && (b.type === 'action' || b.type === 'dialogue' || b.type === 'parenthetical')) {
-          for (const m of findNamesInText(text, colored)) {
-            decos.push(Decoration.inline(base + m.from, base + m.to, { class: `auto-char${cast[m.name].bg ? ' has-bg' : ''}`, style: style(m.name) }))
-          }
+          for (const m of findNamesInText(text, styled, { possessive: true })) mark(base + m.from, base + m.to, m.name, 'text')
         }
       })
     }
