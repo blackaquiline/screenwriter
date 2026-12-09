@@ -23,6 +23,8 @@ import {
   Type,
   Underline,
   Undo2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 import {
   COVER_FONTS,
@@ -50,6 +52,8 @@ const PAGE_W = PAGE_W_IN * PX_PER_IN
 const PAGE_H = PAGE_H_IN * PX_PER_IN
 const SNAP_IN = 0.08
 const NO_HISTORY = 'none'
+const ZOOM_LEVELS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+const ZOOM_MIN = 0.25
 
 type DragMode = 'move' | 'w' | 'e' | 'nw' | 'ne' | 'sw' | 'se'
 
@@ -143,7 +147,10 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
   const [items, setItems] = useState<CoverItem[]>(initial.items)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
-  const [scale, setScale] = useState(0.7)
+  /** Zoom: a fixed level (1 = actual size) or 'fit' to show the whole page. */
+  const [zoom, setZoom] = useState<number | 'fit'>(1)
+  const [fitScale, setFitScale] = useState(0.7)
+  const scale = zoom === 'fit' ? fitScale : zoom
   const [guides, setGuides] = useState<{ v: boolean; h: boolean }>({ v: false, h: false })
   const [notice, setNotice] = useState<string | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -219,19 +226,54 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
   const undo = () => travel(past, future)
   const redo = () => travel(future, past)
 
-  // Fit the page to the window.
+  // The zoom that fits the whole page in the window.
   useLayoutEffect(() => {
     const el = stageRef.current
     if (!el) return
     const fit = () => {
-      const s = Math.min((el.clientWidth - 64) / PAGE_W, (el.clientHeight - 48) / PAGE_H, 1.25)
-      setScale(Math.max(0.3, s))
+      const s = Math.min((el.clientWidth - 64) / PAGE_W, (el.clientHeight - 48) / PAGE_H, 2)
+      setFitScale(Math.max(ZOOM_MIN, s))
     }
     fit()
     const ro = new ResizeObserver(fit)
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+
+  const zoomBy = useCallback(
+    (dir: 1 | -1) =>
+      setZoom((z) => {
+        const cur = z === 'fit' ? fitScale : z
+        const next = dir > 0 ? ZOOM_LEVELS.find((l) => l > cur + 0.001) : [...ZOOM_LEVELS].reverse().find((l) => l < cur - 0.001)
+        return next ?? cur
+      }),
+    [fitScale],
+  )
+
+  // Keep the same part of the page in the middle of the window when the zoom changes.
+  const prevScale = useRef(scale)
+  useLayoutEffect(() => {
+    const el = stageRef.current
+    const prev = prevScale.current
+    prevScale.current = scale
+    if (!el || prev === scale) return
+    const r = scale / prev
+    el.scrollLeft = (el.scrollLeft + el.clientWidth / 2) * r - el.clientWidth / 2
+    el.scrollTop = (el.scrollTop + el.clientHeight / 2) * r - el.clientHeight / 2
+  }, [scale])
+
+  // Ctrl/Cmd + scroll wheel over the page zooms.
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
+      e.preventDefault()
+      zoomBy(e.deltaY < 0 ? 1 : -1)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [zoomBy])
 
   useEffect(() => {
     if (!notice) return
@@ -391,6 +433,12 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
         e.stopPropagation()
         if (k === 'y' || e.shiftKey) redo()
         else undo()
+        return
+      }
+      if (mod && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) {
+        e.preventDefault()
+        if (e.key === '0') setZoom(1)
+        else zoomBy(e.key === '-' ? -1 : 1)
         return
       }
       if (e.key === 'Escape') {
@@ -625,13 +673,13 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
       {/* Page */}
       <div
         ref={stageRef}
-        className="relative flex min-h-0 flex-1 items-start justify-center overflow-auto py-6 thin-scroll"
+        className="relative flex min-h-0 flex-1 items-start overflow-auto px-8 py-6 thin-scroll"
         onPointerDown={() => {
           ;(document.activeElement as HTMLElement | null)?.blur?.()
           setSelectedId(null)
         }}
       >
-        <div style={{ width: PAGE_W * scale, height: PAGE_H * scale }} className="flex-none">
+        <div style={{ width: PAGE_W * scale, height: PAGE_H * scale, margin: '0 auto' }} className="flex-none">
           <div
             ref={pageRef}
             className="cover-page"
@@ -708,7 +756,32 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
       <div className="flex flex-none flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--border)] bg-[var(--panel)] px-4 py-1.5 text-[11.5px] text-[var(--muted)]">
         <span>Click text to edit it. Drag the grip to move a text box and its sides to change its width.</span>
         <span>Drag pictures to move them and their corners to resize (hold Shift to stretch, Alt to skip snapping).</span>
-        <span className="ml-auto whitespace-nowrap" title="Pictures are shrunk and compressed when added so scripts stay quick to save and sync">
+        <span className="ml-auto flex items-center gap-1 whitespace-nowrap">
+          <button className="ui-icon-btn !h-6 !w-6" onClick={() => zoomBy(-1)} title={`Zoom out (${MOD}+-)`} aria-label="Zoom out">
+            <ZoomOut size={14} />
+          </button>
+          <select
+            className="ui-input !h-6 !w-[92px] !px-1 !py-0 text-[12px]"
+            aria-label="Zoom"
+            value={zoom === 'fit' ? 'fit' : String(zoom)}
+            onChange={(e) => setZoom(e.target.value === 'fit' ? 'fit' : Number(e.target.value))}
+          >
+            {zoom !== 'fit' && !ZOOM_LEVELS.includes(zoom) && <option value={String(zoom)}>{Math.round(zoom * 100)}%</option>}
+            {ZOOM_LEVELS.map((l) => (
+              <option key={l} value={String(l)}>
+                {Math.round(l * 100)}%
+              </option>
+            ))}
+            <option value="fit">Fit page{zoom === 'fit' ? ` (${Math.round(fitScale * 100)}%)` : ''}</option>
+          </select>
+          <button className="ui-icon-btn !h-6 !w-6" onClick={() => zoomBy(1)} title={`Zoom in (${MOD}+=)`} aria-label="Zoom in">
+            <ZoomIn size={14} />
+          </button>
+          <button className="ui-btn !h-6 !px-2 text-[12px]" onClick={() => setZoom(1)} title={`Actual size (${MOD}+0)`}>
+            100%
+          </button>
+        </span>
+        <span className="whitespace-nowrap" title="Pictures are shrunk and compressed when added so scripts stay quick to save and sync">
           Pictures: {formatBytes(imageBytes)} of {formatBytes(COVER_IMAGE_BUDGET)}
         </span>
       </div>
