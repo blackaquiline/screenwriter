@@ -105,6 +105,10 @@ export interface Script {
   content: unknown
   settings: ScriptSettings
   cast: Record<string, CastColor>
+  /** Cast panel order: 'auto' (most cues first, the default) or the custom order in castOrder. */
+  castSort?: 'auto' | 'custom'
+  /** Character names in the user's chosen order. */
+  castOrder?: string[]
   board?: BeatBoard
   stash?: StashItem[]
   notes?: StoryNotes
