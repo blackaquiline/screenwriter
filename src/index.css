@@ -705,3 +705,30 @@ body {
 }
 .cover-guide-v { left: 50%; top: 0; bottom: 0; width: 1px; }
 .cover-guide-h { top: 50%; left: 0; right: 0; height: 1px; }
+/* Character emoji beside cues. Zero width so the page layout never moves. */
+.cast-emoji {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  user-select: none;
+  pointer-events: none;
+  font-style: normal;
+  font-weight: normal;
+  text-decoration: none;
+}
+.cast-emoji > span {
+  position: absolute;
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  line-height: 1;
+  white-space: nowrap;
+}
+.cast-emoji-cue > span {
+  right: 0.45em;
+  bottom: -0.05em;
+  font-size: 1em;
+}
+@media print {
+  .cast-emoji {
+    display: none;
+  }
+}
