@@ -217,6 +217,8 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
   const kv = env.USERS
   let notice: { kind: 'ok' | 'err'; html: string } | undefined
   let status = 200
+  let confirmDelete: string | undefined
+  let deleted: string | undefined
 
   if (request.method === 'POST' && kv) {
     // Only accept forms posted from this site.
@@ -245,20 +247,32 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
         await setPassword(kv, name, password, existing)
         notice = { kind: 'ok', html: `New password for <b>${esc(name)}</b>: <code>${esc(password)}</code>. They've been signed out everywhere.` }
       }
+    } else if (action === 'confirm-delete') {
+      // Step 1: show what will be deleted and ask the admin to type the username.
+      if (!existing) notice = { kind: 'err', html: `No account called <b>${esc(name)}</b>. It may already be deleted.` }
+      else confirmDelete = name
     } else if (action === 'delete') {
-      if (!existing) notice = { kind: 'err', html: `No account called <b>${esc(name)}</b>.` }
-      else {
-        await kv.delete(`user:${name}`)
+      // Step 2: only delete when the typed username matches.
+      const typed = String(form.get('confirm') ?? '').trim().toLowerCase()
+      if (!existing) notice = { kind: 'err', html: `No account called <b>${esc(name)}</b>. It may already be deleted.` }
+      else if (typed !== name) {
+        confirmDelete = name
+        notice = { kind: 'err', html: `The username you typed doesn't match <b>${esc(name)}</b>. Nothing was deleted.` }
+      } else {
+        // Scripts first, so a failure leaves the account in place and the admin can retry.
         if (env.CLOUD) await deleteUserScripts(env.CLOUD, name)
-        notice = { kind: 'ok', html: `Deleted <b>${esc(name)}</b> and their cloud scripts. They've been signed out.` }
+        await kv.delete(`user:${name}`)
+        deleted = name
+        notice = { kind: 'ok', html: `Deleted <b>${esc(name)}</b>${env.CLOUD ? ' and their cloud scripts' : ''}. They've been signed out.` }
       }
     } else notice = { kind: 'err', html: 'Unknown action.' }
-    if (notice.kind === 'err') status = 400
+    if (notice?.kind === 'err') status = 400
   }
 
-  const users = kv ? await listUsers(kv) : []
+  // KV listings can lag a few seconds behind a delete, so leave out the account just deleted.
+  const users = kv ? (await listUsers(kv)).filter((u) => u.name !== deleted) : []
   const usage = env.CLOUD ? await usageByUser(env.CLOUD).catch(() => undefined) : undefined
-  return html(adminPage({ admin: session.name, users, usage, suggested: suggestPassword(), notice, kvMissing: !kv }), status)
+  return html(adminPage({ admin: session.name, users, usage, suggested: suggestPassword(), notice, kvMissing: !kv, confirmDelete }), status)
 }
 
 function notAllowedPage(): string {
