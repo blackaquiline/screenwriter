@@ -86,7 +86,7 @@ export function cueNameRange(text: string): NameMatch | null {
  * Find character names inside free text (action, dialogue). A match must be a whole
  * word and start with a capital letter, so "Max" and "MAX" count but "max" does not.
  */
-export function findNamesInText(text: string, names: string[]): NameMatch[] {
+export function findNamesInText(text: string, names: string[], opts: { possessive?: boolean } = {}): NameMatch[] {
   if (!names.length || !text) return []
   const sorted = [...names].sort((a, b) => b.length - a.length)
   const re = new RegExp(`(?<![\\p{L}\\p{N}])(${sorted.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}])`, 'giu')
@@ -94,9 +94,72 @@ export function findNamesInText(text: string, names: string[]): NameMatch[] {
   for (const m of text.matchAll(re)) {
     const first = m[0][0]
     if (first !== first.toUpperCase()) continue
-    out.push({ from: m.index!, to: m.index! + m[0].length, name: m[0].toUpperCase() })
+    const from = m.index!
+    let to = from + m[0].length
+    if (opts.possessive) to += possessiveLength(text, to, m[0])
+    out.push({ from, to, name: m[0].toUpperCase() })
   }
   return out
+}
+
+/**
+ * Length of a possessive ending right after a name: 's or ’s (straight or curly,
+ * any case), or a lone apostrophe after a name that ends in s (James’).
+ */
+export function possessiveLength(text: string, at: number, name: string): number {
+  const m = /^['’]([sS])?(?![\p{L}\p{N}])/u.exec(text.slice(at, at + 3))
+  if (!m) return 0
+  if (m[1]) return 2
+  return /s$/i.test(name) ? 1 : 0
+}
+
+/* ---------- Locations ---------- */
+
+const HEADING_PREFIX = /^\.?((?:INT\.?\s*\/\s*EXT|EXT\.?\s*\/\s*INT|I\s*\/\s*E|INT|EXT|EST)\.?)(\s+|$)/i
+
+export interface HeadingParts {
+  /** "INT. " including the space after it, or "" when the heading has no prefix. */
+  prefix: string
+  location: string
+  /** " - DAY" including the dash, or "". */
+  time: string
+}
+
+/**
+ * Split a scene heading into prefix, location and time of day. The time is the part
+ * after the last " - ", so "INT. HOUSE - KITCHEN - NIGHT" has the location "HOUSE - KITCHEN".
+ */
+export function parseHeading(text: string): HeadingParts | null {
+  const m = HEADING_PREFIX.exec(text)
+  if (!m) return null
+  const prefix = m[0]
+  const rest = text.slice(prefix.length)
+  const dash = rest.lastIndexOf(' - ')
+  const location = (dash >= 0 ? rest.slice(0, dash) : rest).replace(/\s+$/, '')
+  return { prefix, location, time: rest.slice(location.length) }
+}
+
+export interface LocationEntry {
+  name: string
+  /** Number of scenes set there. */
+  scenes: number
+  firstBlock: number
+}
+
+/** Locations found in scene headings, in order of first appearance. */
+export function detectLocations(blocks: Block[]): LocationEntry[] {
+  const map = new Map<string, LocationEntry>()
+  blocks.forEach((b, i) => {
+    if (b.type !== 'scene') return
+    const name = parseHeading(b.runs.map((r) => r.text).join(''))
+      ?.location.toUpperCase()
+      .replace(/\s+/g, ' ')
+    if (!name) return
+    const e = map.get(name)
+    if (e) e.scenes++
+    else map.set(name, { name, scenes: 1, firstBlock: i })
+  })
+  return [...map.values()]
 }
 
 /** Apply a style to [from, to) of a run list, without overriding colors the writer set by hand. */
@@ -143,7 +206,7 @@ export function applyCastColors(blocks: Block[], opts: ColorOptions): Block[] {
       const m = cueNameRange(text)
       if (m && opts.cast[m.name]) runs = applyStyleToRange(runs, m.from, m.to, opts.cast[m.name])
     } else if (opts.autoColorInText && (b.type === 'action' || b.type === 'dialogue' || b.type === 'parenthetical')) {
-      for (const m of findNamesInText(text, colored)) runs = applyStyleToRange(runs, m.from, m.to, opts.cast[m.name])
+      for (const m of findNamesInText(text, colored, { possessive: true })) runs = applyStyleToRange(runs, m.from, m.to, opts.cast[m.name])
     }
     return runs === b.runs ? b : { ...b, runs }
   })

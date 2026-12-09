@@ -1,6 +1,8 @@
-import { Archive, GripVertical } from 'lucide-react'
+import { Archive, GripVertical, Pencil } from 'lucide-react'
 import { useState } from 'react'
+import type { LocationEntry } from '../lib/docModel'
 import { Toggle } from './Popover'
+import { RenameField } from './RenameField'
 
 export interface SceneItem {
   index: number
@@ -18,6 +20,9 @@ export function SceneNavigator({
   onJump,
   onMove,
   onStash,
+  locations,
+  onJumpLocation,
+  onRenameLocation,
 }: {
   scenes: SceneItem[]
   currentScene: number
@@ -26,7 +31,12 @@ export function SceneNavigator({
   onJump: (sceneIdx: number) => void
   onMove: (from: number, to: number) => void
   onStash: (sceneIdx: number) => void
+  locations: LocationEntry[]
+  /** Jump to a block index (the location's first scene). */
+  onJumpLocation: (blockIndex: number) => void
+  onRenameLocation: (oldName: string, newName: string) => void
 }) {
+  const [tab, setTab] = useState<'scenes' | 'locations'>('scenes')
   const [drag, setDrag] = useState<number | null>(null)
   const [over, setOver] = useState<number | null>(null)
 
@@ -38,65 +48,122 @@ export function SceneNavigator({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="px-4 pt-4 pb-2">
-        <h3 className="text-[11px] font-semibold tracking-wider text-[var(--muted)] uppercase">Scenes</h3>
-      </div>
-      <div className="border-b border-[var(--border)] px-4 pb-2">
-        <Toggle on={sceneNumbers} onChange={onToggleNumbers} label="Scene numbers" />
-      </div>
-      <div className="thin-scroll flex-1 overflow-y-auto px-2 py-2" onDragOver={(e) => e.preventDefault()}>
-        {scenes.length === 0 && <p className="px-2 py-3 text-[12.5px] text-[var(--muted)]">No scenes yet. Start a line with INT. or EXT., or press Ctrl/⌘ + 1.</p>}
-        {scenes.map((s, i) => (
-          <div
-            key={`${s.index}-${i}`}
-            draggable
-            onDragStart={(e) => {
-              setDrag(i)
-              e.dataTransfer.effectAllowed = 'move'
-              e.dataTransfer.setData('text/plain', String(i))
-            }}
-            onDragEnd={() => {
-              setDrag(null)
-              setOver(null)
-            }}
-            onDragOver={(e) => {
-              e.preventDefault()
-              const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-              setOver(e.clientY < r.top + r.height / 2 ? i : i + 1)
-            }}
-            onDrop={(e) => {
-              e.preventDefault()
-              drop(over ?? i)
-            }}
-            className="relative"
-          >
-            {over === i && drag !== null && <div className="absolute -top-px right-2 left-2 h-0.5 rounded bg-[var(--accent)]" />}
-            <button
-              onClick={() => onJump(i)}
-              className={`group flex w-full items-start gap-1.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-[var(--hover)] ${currentScene === i ? 'bg-[var(--accent-soft)]' : ''} ${drag === i ? 'opacity-40' : ''}`}
-            >
-              <GripVertical size={14} className="mt-0.5 flex-none cursor-grab text-[var(--faint)] opacity-0 group-hover:opacity-100" />
-              <span className="w-5 flex-none pt-px text-right text-[11px] text-[var(--faint)] tabular-nums">{s.number}</span>
-              <span className="min-w-0 flex-1">
-                <span className={`block truncate text-[12.5px] font-medium uppercase ${currentScene === i ? 'text-[var(--accent)]' : ''}`}>{s.heading || 'Untitled scene'}</span>
-                <span className="text-[11px] text-[var(--faint)]">
-                  p. {s.page} · {eighths(s.pages)} pg
-                </span>
-              </span>
-            </button>
-            <span
-              role="button"
-              tabIndex={0}
-              title="Move this scene to the Stash"
-              className="ui-icon-btn absolute top-1.5 right-1.5 !h-6 !w-6 bg-[var(--panel-2)] opacity-0 hover:opacity-100 focus:opacity-100 [div:hover>&]:opacity-70"
-              onClick={() => onStash(i)}
-            >
-              <Archive size={13} />
-            </span>
-            {i === scenes.length - 1 && over === scenes.length && drag !== null && <div className="absolute right-2 -bottom-px left-2 h-0.5 rounded bg-[var(--accent)]" />}
-          </div>
+      <div className="flex gap-1 px-3 pt-3 pb-2" role="tablist" aria-label="Navigator">
+        {(['scenes', 'locations'] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={`ui-btn !h-7 flex-1 justify-center !text-[12.5px] ${tab === t ? 'active' : 'text-[var(--muted)]'}`} onClick={() => setTab(t)}>
+            {t === 'scenes' ? 'Scenes' : `Locations${locations.length ? ` ${locations.length}` : ''}`}
+          </button>
         ))}
       </div>
+      {tab === 'locations' ? (
+        <LocationList locations={locations} onJump={onJumpLocation} onRename={onRenameLocation} />
+      ) : (
+        <>
+          <div className="border-b border-[var(--border)] px-4 pb-2">
+            <Toggle on={sceneNumbers} onChange={onToggleNumbers} label="Scene numbers" />
+          </div>
+          <div className="thin-scroll flex-1 overflow-y-auto px-2 py-2" onDragOver={(e) => e.preventDefault()}>
+            {scenes.length === 0 && <p className="px-2 py-3 text-[12.5px] text-[var(--muted)]">No scenes yet. Start a line with INT. or EXT., or press Ctrl/⌘ + 1.</p>}
+            {scenes.map((s, i) => (
+              <div
+                key={`${s.index}-${i}`}
+                draggable
+                onDragStart={(e) => {
+                  setDrag(i)
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('text/plain', String(i))
+                }}
+                onDragEnd={() => {
+                  setDrag(null)
+                  setOver(null)
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                  setOver(e.clientY < r.top + r.height / 2 ? i : i + 1)
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  drop(over ?? i)
+                }}
+                className="relative"
+              >
+                {over === i && drag !== null && <div className="absolute -top-px right-2 left-2 h-0.5 rounded bg-[var(--accent)]" />}
+                <button
+                  onClick={() => onJump(i)}
+                  className={`group flex w-full items-start gap-1.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-[var(--hover)] ${currentScene === i ? 'bg-[var(--accent-soft)]' : ''} ${drag === i ? 'opacity-40' : ''}`}
+                >
+                  <GripVertical size={14} className="mt-0.5 flex-none cursor-grab text-[var(--faint)] opacity-0 group-hover:opacity-100" />
+                  <span className="w-5 flex-none pt-px text-right text-[11px] text-[var(--faint)] tabular-nums">{s.number}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate text-[12.5px] font-medium uppercase ${currentScene === i ? 'text-[var(--accent)]' : ''}`}>{s.heading || 'Untitled scene'}</span>
+                    <span className="text-[11px] text-[var(--faint)]">
+                      p. {s.page} · {eighths(s.pages)} pg
+                    </span>
+                  </span>
+                </button>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  title="Move this scene to the Stash"
+                  className="ui-icon-btn absolute top-1.5 right-1.5 !h-6 !w-6 bg-[var(--panel-2)] opacity-0 hover:opacity-100 focus:opacity-100 [div:hover>&]:opacity-70"
+                  onClick={() => onStash(i)}
+                >
+                  <Archive size={13} />
+                </span>
+                {i === scenes.length - 1 && over === scenes.length && drag !== null && <div className="absolute right-2 -bottom-px left-2 h-0.5 rounded bg-[var(--accent)]" />}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function LocationList({ locations, onJump, onRename }: { locations: LocationEntry[]; onJump: (blockIndex: number) => void; onRename: (oldName: string, newName: string) => void }) {
+  const [renaming, setRenaming] = useState<string | null>(null)
+  return (
+    <div className="thin-scroll flex-1 overflow-y-auto border-t border-[var(--border)] px-2 py-2">
+      {locations.length === 0 && <p className="px-2 py-3 text-[12.5px] leading-relaxed text-[var(--muted)]">Locations appear here from your scene headings, like INT. DINER - NIGHT.</p>}
+      {locations.map((l) => (
+        <div key={l.name} className="group flex items-center gap-1.5 rounded-lg py-1 pr-1 pl-2 hover:bg-[var(--hover)]">
+          {renaming === l.name ? (
+            <RenameField
+              value={l.name}
+              existing={locations.map((x) => x.name)}
+              what="location"
+              onCancel={() => setRenaming(null)}
+              onRename={(next) => {
+                setRenaming(null)
+                onRename(l.name, next)
+              }}
+            />
+          ) : (
+            <>
+              <button
+                className="min-w-0 flex-1 py-0.5 text-left"
+                onClick={() => onJump(l.firstBlock)}
+                onDoubleClick={() => setRenaming(l.name)}
+                title="Jump to the first scene here. Double-click to rename."
+              >
+                <span className="block truncate text-[12.5px] font-medium uppercase">{l.name}</span>
+                <span className="text-[11px] text-[var(--faint)]">
+                  {l.scenes} {l.scenes === 1 ? 'scene' : 'scenes'}
+                </span>
+              </button>
+              <button
+                className="ui-icon-btn !h-7 !w-7 flex-none opacity-0 group-hover:opacity-60 hover:!opacity-100 focus:opacity-100"
+                title={`Rename ${l.name} everywhere`}
+                aria-label={`Rename ${l.name}`}
+                onClick={() => setRenaming(l.name)}
+              >
+                <Pencil size={14} />
+              </button>
+            </>
+          )}
+        </div>
+      ))}
     </div>
   )
 }

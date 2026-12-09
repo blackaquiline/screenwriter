@@ -58,7 +58,9 @@ import { FindReplace } from './components/FindReplace'
 import { SpellCheckPanel } from './components/SpellCheckPanel'
 import { spell } from './spell/engine'
 import { SpellCheck as SpellCheckExtension } from './spell/plugin'
-import { ExportModal, HelpModal, isMac, MOD, TitlePageModal } from './components/Modals'
+import { ExportModal, HelpModal, isMac, MOD } from './components/Modals'
+import { CoverDesigner } from './components/CoverDesigner'
+import { coverFor } from './lib/cover'
 import { Popover } from './components/Popover'
 import { ScriptsHome } from './components/ScriptsHome'
 import { DailyGoal, SprintTimer } from './components/Productivity'
@@ -71,7 +73,8 @@ import { currentElement, ScreenplayBlock, ScreenplayKeymap } from './editor/Scre
 import { suggestionPlugin } from './editor/suggestions'
 import { gotoMatch, ScreenplaySearch } from './editor/search'
 import { blockBoundary, cutRange, insertBlocks, previewText, reorderScenes, sceneRanges } from './editor/sceneOps'
-import { applyCastColors, blocksToJSON, detectCast, stripColors } from './lib/docModel'
+import { applyCastColors, blocksToJSON, detectCast, detectLocations, stripColors } from './lib/docModel'
+import { renameCharacter, renameLocation } from './editor/rename'
 import { exportFountain, importFountain } from './lib/fountain'
 import { exportFdx, importFdx } from './lib/fdx'
 import { loadPdf, pdfErrorMessage, preloadPdf } from './lib/pdfLoader'
@@ -389,11 +392,47 @@ export default function App() {
   const setCastColor = useCallback(
     (name: string, c: CastColor) => {
       const cast = { ...scriptRef.current.cast }
-      if (!c.color && !c.bg) delete cast[name]
-      else cast[name] = { ...(c.color && { color: c.color }), ...(c.bg && { bg: c.bg }) }
+      if (!c.color && !c.bg && !c.emoji) delete cast[name]
+      else cast[name] = { ...(c.color && { color: c.color }), ...(c.bg && { bg: c.bg }), ...(c.emoji && { emoji: c.emoji }) }
       updateScript({ cast, settings: { ...scriptRef.current.settings, autoColor: true } })
     },
     [updateScript],
+  )
+
+  /**
+   * Rename a character in the script and carry their colors, emoji, place in the custom
+   * order, table read voice and character note over to the new name. The script edit is
+   * one undo step. The old name's settings are kept, so undoing brings the old name back
+   * with its colors.
+   */
+  const renameCast = useCallback(
+    (oldName: string, newName: string) => {
+      if (!editor || editor.isDestroyed) return
+      const next = newName.trim().replace(/\s+/g, ' ').toUpperCase()
+      const n = renameCharacter(editor.view, oldName, newName)
+      if (!n) return
+      const cur = scriptRef.current
+      const cast = { ...cur.cast }
+      if (cast[oldName] && !cast[next]) cast[next] = { ...cast[oldName] }
+      const castOrder = cur.castOrder?.includes(oldName) && !cur.castOrder.includes(next) ? cur.castOrder.flatMap((x) => (x === oldName ? [next, x] : [x])) : cur.castOrder
+      const voices = cur.voices?.[oldName] && !cur.voices[next] ? { ...cur.voices, [next]: cur.voices[oldName] } : cur.voices
+      const notes = renameNoteTitles(cur.notes, 'characters', oldName, newName)
+      updateScript({ cast, castOrder, voices, notes })
+      showToast(`Renamed ${oldName} to ${next} in ${n} ${n === 1 ? 'place' : 'places'}. ${MOD}+Z to undo.`)
+    },
+    [editor, updateScript, showToast],
+  )
+
+  const renameLoc = useCallback(
+    (oldName: string, newName: string) => {
+      if (!editor || editor.isDestroyed) return
+      const n = renameLocation(editor.view, oldName, newName)
+      if (!n) return
+      const notes = renameNoteTitles(scriptRef.current.notes, 'locations', oldName, newName)
+      if (notes !== scriptRef.current.notes) updateScript({ notes })
+      showToast(`Renamed ${oldName} to ${newName.trim().toUpperCase()} in ${n} ${n === 1 ? 'scene' : 'scenes'}. ${MOD}+Z to undo.`)
+    },
+    [editor, updateScript, showToast],
   )
 
   /* ---------- Derived data from the layout plugin ---------- */
@@ -650,14 +689,8 @@ export default function App() {
   pasteToastRef.current = (n) => showToast(`Pasted ${n} screenplay elements with their formatting`)
 
   /* ---------- Notes ---------- */
-  const locations = useMemo(() => {
-    const set = new Set<string>()
-    for (const s of scenes) {
-      const m = s.heading.match(/^(?:INT\.\/EXT\.|INT\.|EXT\.|EST\.|I\/E\.?)\s*(.*?)(?:\s+-\s+.*)?$/)
-      if (m?.[1]) set.add(m[1].trim())
-    }
-    return [...set]
-  }, [scenes])
+  const locationList = useMemo(() => detectLocations(blocks), [blocks])
+  const locations = useMemo(() => locationList.map((l) => l.name), [locationList])
 
   /* ---------- Comments ---------- */
   const threads: CommentThread[] = script.comments ?? []
@@ -803,8 +836,9 @@ export default function App() {
   const onPdf = async (includeTitle: boolean) => {
     try {
       const { buildPdf } = await loadPdf()
-      const blob = buildPdf(exportBlocks(), {
+      const blob = await buildPdf(exportBlocks(), {
         titlePage: script.titlePage,
+        cover: script.cover ? coverFor(script) : undefined,
         includeTitlePage: includeTitle,
         sceneNumbers: script.settings.sceneNumbers,
         clean: script.settings.exportClean,
@@ -997,7 +1031,7 @@ export default function App() {
                           }}
                         >
                           <span className="flex items-center gap-2">
-                            <FileText size={13} /> Edit title page…
+                            <FileText size={13} /> Edit cover page…
                           </span>
                         </button>
                         <button
@@ -1133,7 +1167,7 @@ export default function App() {
                 <div>
                   {item(<Search size={14} />, 'Find and replace…', () => openFind(true), isMac ? '⌘⇧H' : 'Ctrl+H')}
                   {item(<SpellCheck size={14} />, 'Spelling and grammar…', openSpelling, 'F7')}
-                  {item(<FileText size={14} />, 'Edit title page…', () => setModal('title'))}
+                  {item(<FileText size={14} />, 'Edit cover page…', () => setModal('title'))}
                   {item(<History size={14} />, 'Drafts & snapshots…', () => setModal('drafts'))}
                   {item(<BarChart3 size={14} />, 'Script insights…', () => setModal('insights'))}
                   {item(<ClipboardList size={14} />, 'Scene breakdown…', () => setModal('breakdown'))}
@@ -1220,6 +1254,9 @@ export default function App() {
               onJump={(i) => scrollToBlock(scenes[i].index)}
               onMove={moveScene}
               onStash={stashScene}
+              locations={locationList}
+              onJumpLocation={(i) => scrollToBlock(i)}
+              onRenameLocation={renameLoc}
             />
           </aside>
         )}
@@ -1265,7 +1302,7 @@ export default function App() {
               }
             }}>
               {!focusMode && (
-                <button type="button" className="cover-link" onMouseDown={(e) => e.stopPropagation()} onClick={() => setModal('title')} title="Edit the cover page (title, author, contact)">
+                <button type="button" className="cover-link" onMouseDown={(e) => e.stopPropagation()} onClick={() => setModal('title')} title="Design the cover page: title, author, contact, formatting and pictures">
                   <FileText size={12} /> Edit cover page
                 </button>
               )}
@@ -1322,6 +1359,7 @@ export default function App() {
                   sort={script.castSort ?? 'auto'}
                   order={script.castOrder ?? []}
                   onColor={setCastColor}
+                  onRename={renameCast}
                   onSettings={updateSettings}
                   onOrder={(castSort, castOrder) => updateScript(castOrder ? { castSort, castOrder } : { castSort })}
                   onJump={(name) => {
@@ -1376,7 +1414,7 @@ export default function App() {
         }}
       />
 
-      {modal === 'title' && <TitlePageModal value={script.titlePage} onSave={(t) => updateScript({ titlePage: t })} onClose={() => setModal(null)} />}
+      {modal === 'title' && <CoverDesigner script={script} onSave={(cover, titlePage) => updateScript({ cover, titlePage })} onClose={() => setModal(null)} />}
       {modal === 'export' && <ExportModal settings={script.settings} onSettings={updateSettings} onPdf={onPdf} onFountain={onFountain} onFdx={onFdx} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpModal onClose={() => setModal(null)} />}
       {modal === 'drafts' && (
@@ -1473,4 +1511,12 @@ function FreeBanner({ scriptId, updatedAt, onDownload }: { scriptId: string; upd
       </a>
     </div>
   )
+}
+
+/** Rename notes titled with the old name (any case), so a character's or location's note follows them. */
+function renameNoteTitles(notes: StoryNotes | undefined, tab: 'characters' | 'locations', oldName: string, newName: string): StoryNotes | undefined {
+  const list = notes?.[tab]
+  if (!notes || !list?.some((n) => n.title.trim().toUpperCase() === oldName)) return notes
+  const next = newName.trim().replace(/\s+/g, ' ').toUpperCase()
+  return { ...notes, [tab]: list.map((n) => (n.title.trim().toUpperCase() === oldName ? { ...n, title: n.title === n.title.toUpperCase() ? next : newName.trim() } : n)) }
 }
