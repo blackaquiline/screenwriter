@@ -1,0 +1,379 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowDown, ArrowUp, Cloud, CloudOff, Download, FileText, HardDrive, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
+import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
+import { applyCastColors, stripColors } from '../lib/docModel'
+import { exportFdx } from '../lib/fdx'
+import { exportFountain } from '../lib/fountain'
+import { blockText, paginate } from '../lib/layout'
+import { FREE_MODE, cloudQueue, deleteScript, lastExported, listScripts, loadScript, markExported } from '../lib/storage'
+import type { Block, ElementType, Run, Script } from '../lib/types'
+import { Modal, Toggle } from './Popover'
+
+type JNode = { type?: string; text?: string; attrs?: Record<string, unknown>; marks?: { type: string; attrs?: Record<string, unknown> }[]; content?: JNode[] }
+
+/** Read a stored TipTap document into blocks without mounting an editor. */
+function jsonToBlocks(doc: unknown): Block[] {
+  return (((doc as JNode)?.content ?? []) as JNode[]).map((node) => {
+    const runs: Run[] = []
+    for (const c of node.content ?? []) {
+      if (c.type === 'hardBreak') runs.push({ text: '\n' })
+      else if (c.type === 'text') {
+        const r: Run = { text: c.text ?? '' }
+        for (const m of c.marks ?? []) {
+          if (m.type === 'bold') r.b = true
+          else if (m.type === 'italic') r.i = true
+          else if (m.type === 'underline') r.u = true
+          else if (m.type === 'textStyle') {
+            if (m.attrs?.color) r.color = m.attrs.color as string
+            if (m.attrs?.backgroundColor) r.bg = m.attrs.backgroundColor as string
+          }
+        }
+        runs.push(r)
+      }
+    }
+    return { type: ((node.attrs?.type as ElementType) ?? 'action') as ElementType, runs }
+  })
+}
+
+interface Row {
+  id: string
+  title: string
+  author: string
+  pages: number
+  scenes: number
+  words: number
+  createdAt: number
+  updatedAt: number
+}
+
+function details(s: Script): Row {
+  const blocks = jsonToBlocks(s.content)
+  const text = blocks.map(blockText).join(' ')
+  return {
+    id: s.id,
+    title: s.titlePage.title || 'Untitled',
+    author: s.titlePage.author,
+    pages: blocks.some((b) => blockText(b).trim()) ? paginate(blocks).pages.length : 0,
+    scenes: blocks.filter((b) => b.type === 'scene' && blockText(b).trim()).length,
+    words: text.split(/\s+/).filter(Boolean).length,
+    createdAt: s.createdAt,
+    updatedAt: s.updatedAt,
+  }
+}
+
+const when = (t: number) => {
+  if (!t) return ''
+  const d = new Date(t)
+  const sameDay = d.toDateString() === new Date().toDateString()
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return sameDay ? `Today, ${time}` : `${d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`
+}
+
+const safeName = (s: string) => (s || 'screenplay').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'screenplay'
+
+type SortKey = 'title' | 'pages' | 'updatedAt'
+
+/**
+ * The scripts homepage: every script this person has, with its length and when it was last
+ * changed, plus export and delete. Scripts live in this browser; for signed-in people they are
+ * also saved to the site (and scripts saved from other computers are pulled in when the app opens),
+ * so this list covers both.
+ */
+export function ScriptsHome({
+  currentId,
+  getCurrent,
+  onOpen,
+  onNew,
+  onImport,
+  onDeleted,
+  download,
+  onClose,
+}: {
+  currentId: string
+  /** The open script with its latest, possibly unsaved, typing. */
+  getCurrent: () => Script
+  onOpen: (s: Script) => void
+  onNew: () => void
+  onImport: () => void
+  onDeleted: (id: string) => void
+  download: (name: string, blob: Blob) => Promise<void> | void
+  onClose: () => void
+}) {
+  const [tick, setTick] = useState(0)
+  const [cloud, setCloud] = useState<CloudStatus>(getCloudStatus)
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'updatedAt', desc: true })
+  const [query, setQuery] = useState('')
+  const [exporting, setExporting] = useState<Script | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<Row | null>(null)
+
+  useEffect(() => onCloudStatus(setCloud), [])
+
+  const load = (id: string) => (id === currentId ? getCurrent() : loadScript(id))
+
+  const rows = useMemo(() => {
+    void tick // re-read after an export or delete, and after each cloud sync
+    const out: Row[] = []
+    for (const m of listScripts()) {
+      const s = load(m.id)
+      if (s) out.push(details(s))
+    }
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick, currentId, cloud.lastSync])
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const list = q ? rows.filter((r) => `${r.title} ${r.author}`.toLowerCase().includes(q)) : rows
+    const dir = sort.desc ? -1 : 1
+    return [...list].sort((a, b) => {
+      if (sort.key === 'title') return dir * a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
+      return dir * (a[sort.key] - b[sort.key])
+    })
+  }, [rows, query, sort])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !exporting && !confirmDelete) onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose, exporting, confirmDelete])
+
+  const dirty = CLOUD_ENABLED ? cloudQueue.dirty() : new Set<string>()
+  const inCloud = new Set(cloud.cloudIds ?? [])
+
+  const saved = (r: Row) => {
+    if (CLOUD_ENABLED) {
+      if (dirty.has(r.id) || !inCloud.has(r.id))
+        return { icon: <RefreshCw size={13} />, label: inCloud.has(r.id) ? 'Saving soon' : 'Not in cloud yet', hint: 'Changes are sent to the site about once a minute.' }
+      return { icon: <Cloud size={13} />, label: 'Saved to cloud', hint: 'Available on any computer you sign in on.' }
+    }
+    if (FREE_MODE) {
+      const t = lastExported(r.id)
+      return t >= r.updatedAt - 1000
+        ? { icon: <HardDrive size={13} />, label: 'This browser', hint: `Downloaded ${when(t)}` }
+        : { icon: <CloudOff size={13} />, label: 'This browser only', hint: t ? `Changed since your last download (${when(t)})` : 'Never downloaded. Export a copy to keep it safe.' }
+    }
+    return { icon: <HardDrive size={13} />, label: 'This browser', hint: 'Saved in this browser.' }
+  }
+
+  const header = (key: SortKey, label: string, cls = '') => (
+    <th className={`px-3 py-2 font-medium ${cls}`}>
+      <button
+        className="inline-flex items-center gap-1 hover:text-[var(--text)]"
+        onClick={() => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== 'title' }))}
+      >
+        {label}
+        {sort.key === key && (sort.desc ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}
+      </button>
+    </th>
+  )
+
+  return (
+    <div className="fixed inset-0 z-[90] flex flex-col bg-[var(--app)] text-[var(--text)]" role="dialog" aria-label="Your scripts">
+      <header className="flex h-12 flex-none items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)] px-3">
+        <FileText size={16} className="text-[var(--muted)]" />
+        <h1 className="text-[15px] font-semibold">Your scripts</h1>
+        <span className="text-[12px] text-[var(--muted)]">{rows.length}</span>
+        <div className="flex-1" />
+        <button className="ui-btn" onClick={onImport}>
+          <Upload size={14} /> Import
+        </button>
+        <button className="ui-btn !bg-[var(--accent)] !text-white" onClick={onNew}>
+          <Plus size={14} /> New script
+        </button>
+        <button className="ui-icon-btn" title="Back to writing (Esc)" aria-label="Close" onClick={onClose}>
+          <X size={17} />
+        </button>
+      </header>
+
+      <div className="thin-scroll flex-1 overflow-auto p-4 sm:p-6">
+        <div className="mx-auto max-w-5xl">
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <input className="ui-input !w-64" placeholder="Search by title or author" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search scripts" />
+            <span className="text-[12px] text-[var(--muted)]">
+              {CLOUD_ENABLED
+                ? 'Your scripts are saved in this browser and to the site, so they follow you to other computers.'
+                : FREE_MODE
+                  ? 'Free version: scripts are kept in this browser only. Export copies to keep them safe.'
+                  : 'Scripts are saved in this browser.'}
+            </span>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--panel)]">
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-[var(--border)] bg-[var(--panel-2)] text-[12px] text-[var(--muted)]">
+                <tr>
+                  {header('title', 'Title')}
+                  {header('pages', 'Pages', 'w-20')}
+                  <th className="hidden w-20 px-3 py-2 font-medium md:table-cell">Scenes</th>
+                  {header('updatedAt', 'Modified', 'w-48')}
+                  <th className="hidden w-40 px-3 py-2 font-medium sm:table-cell">Saved</th>
+                  <th className="w-44 px-3 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => {
+                  const st = saved(r)
+                  const open = r.id === currentId
+                  const canDelete = !(open && FREE_MODE)
+                  return (
+                    <tr key={r.id} className={`border-b border-[var(--border)] last:border-0 hover:bg-[var(--hover)] ${open ? 'bg-[var(--panel-2)]' : ''}`}>
+                      <td className="max-w-0 px-3 py-2.5">
+                        <button
+                          className="block w-full truncate text-left font-medium hover:text-[var(--accent)]"
+                          title={`Open ${r.title}`}
+                          onClick={() => {
+                            const s = load(r.id)
+                            if (s) onOpen(s)
+                          }}
+                        >
+                          {r.title}
+                          {open && <span className="ml-2 rounded bg-[var(--accent-soft)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--accent)]">Open</span>}
+                        </button>
+                        <span className="block truncate text-[11.5px] text-[var(--muted)]">
+                          {[r.author && `by ${r.author}`, `${r.words.toLocaleString()} words`, `created ${new Date(r.createdAt).toLocaleDateString()}`].filter(Boolean).join(' · ')}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 tabular-nums">{r.pages}</td>
+                      <td className="hidden px-3 py-2.5 tabular-nums md:table-cell">{r.scenes}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap" title={new Date(r.updatedAt).toLocaleString()}>
+                        {when(r.updatedAt)}
+                      </td>
+                      <td className="hidden px-3 py-2.5 sm:table-cell" title={st.hint}>
+                        <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
+                          {st.icon} {st.label}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex justify-end gap-1">
+                          <button
+                            className="ui-btn !h-7"
+                            title="Export as PDF, Final Draft or Fountain"
+                            onClick={() => {
+                              const s = load(r.id)
+                              if (s) setExporting(s)
+                            }}
+                          >
+                            <Download size={13} /> Export
+                          </button>
+                          <button
+                            className="ui-icon-btn !h-7 !w-7 hover:!text-[#e5484d]"
+                            title={canDelete ? 'Delete script' : 'Open another script before deleting this one'}
+                            aria-label={`Delete ${r.title}`}
+                            disabled={!canDelete}
+                            style={canDelete ? undefined : { opacity: 0.35, cursor: 'not-allowed' }}
+                            onClick={() => setConfirmDelete(r)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+                {!shown.length && (
+                  <tr>
+                    <td colSpan={6} className="px-3 py-10 text-center text-[var(--muted)]">
+                      {rows.length ? 'No scripts match your search.' : 'No scripts yet.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {exporting && (
+        <ExportScriptModal
+          script={exporting}
+          onClose={() => setExporting(null)}
+          download={async (name, blob) => {
+            await download(name, blob)
+            markExported(exporting.id)
+            setTick((n) => n + 1)
+          }}
+        />
+      )}
+
+      {confirmDelete && (
+        <Modal title="Delete script?" onClose={() => setConfirmDelete(null)} width={420}>
+          <p className="text-[13.5px] leading-relaxed">
+            <strong>{confirmDelete.title}</strong> ({confirmDelete.pages} {confirmDelete.pages === 1 ? 'page' : 'pages'}, last changed {when(confirmDelete.updatedAt)}) will be deleted
+            {CLOUD_ENABLED ? ' from this browser and from your cloud saves on every computer.' : ' from this browser.'}
+          </p>
+          <p className="mt-2 text-[12.5px] text-[var(--muted)]">This can't be undone. Export a copy first if you might want it later.</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button className="ui-btn" onClick={() => setConfirmDelete(null)} autoFocus>
+              Cancel
+            </button>
+            <button
+              className="ui-btn !bg-[#e5484d] !text-white"
+              onClick={() => {
+                const id = confirmDelete.id
+                deleteScript(id)
+                setConfirmDelete(null)
+                onDeleted(id)
+                setTick((n) => n + 1)
+                if (CLOUD_ENABLED) void flush()
+              }}
+            >
+              <Trash2 size={13} /> Delete
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function ExportScriptModal({ script, download, onClose }: { script: Script; download: (name: string, blob: Blob) => Promise<void>; onClose: () => void }) {
+  const [includeTitle, setIncludeTitle] = useState(true)
+  const [sceneNumbers, setSceneNumbers] = useState(script.settings.sceneNumbers)
+  const [clean, setClean] = useState(script.settings.exportClean)
+  const [busy, setBusy] = useState(false)
+  const blocks = useMemo(() => jsonToBlocks(script.content), [script])
+  const name = safeName(script.titlePage.title)
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await fn()
+      onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+  const pdf = () =>
+    run(async () => {
+      const { buildPdf } = await import('../lib/pdf')
+      const colored = applyCastColors(blocks, { cast: script.cast, autoColor: script.settings.autoColor, autoColorInText: script.settings.autoColorInText })
+      const blob = buildPdf(clean ? stripColors(colored) : colored, { titlePage: script.titlePage, includeTitlePage: includeTitle, sceneNumbers, clean })
+      await download(`${name}.pdf`, blob)
+    })
+  const fdx = () => run(() => download(`${name}.fdx`, new Blob([exportFdx(blocks, script.titlePage, sceneNumbers)], { type: 'application/xml' })))
+  const fountain = () =>
+    run(() => download(`${name}.fountain`, new Blob([exportFountain(blocks, script.titlePage, sceneNumbers)], { type: 'text/plain;charset=utf-8' })))
+
+  return (
+    <Modal title={`Export "${script.titlePage.title || 'Untitled'}"`} onClose={onClose} width={420}>
+      <div className="space-y-1">
+        <Toggle on={includeTitle} onChange={setIncludeTitle} label="Include title page" hint="PDF only" />
+        <Toggle on={sceneNumbers} onChange={setSceneNumbers} label="Scene numbers" />
+        <Toggle on={clean} onChange={setClean} label="Print/Export Clean" hint="On: plain black text. Off: keep your text colors, highlights and character colors." />
+      </div>
+      <div className="mt-5 grid grid-cols-3 gap-2">
+        <button disabled={busy} className="ui-btn justify-center !bg-[var(--accent)] !text-white" onClick={pdf}>
+          PDF
+        </button>
+        <button disabled={busy} className="ui-btn justify-center border border-[var(--border)]" onClick={fdx}>
+          Final Draft
+        </button>
+        <button disabled={busy} className="ui-btn justify-center border border-[var(--border)]" onClick={fountain}>
+          Fountain
+        </button>
+      </div>
+    </Modal>
+  )
+}

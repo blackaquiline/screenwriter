@@ -53,6 +53,7 @@ import { STASH_MIME, StashPanel } from './components/StashPanel'
 import { FloatingToolbar } from './components/FloatingToolbar'
 import { ExportModal, HelpModal, MOD, TitlePageModal } from './components/Modals'
 import { Popover } from './components/Popover'
+import { ScriptsHome } from './components/ScriptsHome'
 import { DailyGoal, SprintTimer } from './components/Productivity'
 import { SceneNavigator, type SceneItem } from './components/SceneNavigator'
 import { SuggestionMenu } from './components/SuggestionMenu'
@@ -148,10 +149,12 @@ export default function App() {
   const [prefs, setPrefs] = useState<Prefs>(() => {
     const p = loadPrefs()
     // Small screens start with the sidebars tucked away.
-    return window.innerWidth < 1100 ? { ...p, leftOpen: false, rightOpen: false } : p
+    if (window.innerWidth < 1100) return { ...p, leftOpen: false, rightOpen: false }
+    // The Script view always opens with the Navigator and Cast/Notes panels showing.
+    return p.view === 'script' ? { ...p, leftOpen: true, rightOpen: true } : p
   })
   const [focusMode, setFocusMode] = useState(false)
-  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | null>(null)
+  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | 'home' | null>(null)
   const [tableRead, setTableRead] = useState(false)
   const [activeComment, setActiveComment] = useState<string | null>(null)
   const [showResolved, setShowResolved] = useState(false)
@@ -778,15 +781,29 @@ export default function App() {
             className="w-72"
             title="Your scripts"
             trigger={() => (
-              <span className="ui-btn max-w-[260px] font-semibold">
-                <FileText size={15} className="flex-none text-[var(--muted)]" />
+              // Inverse of the current theme (dark on light, light on dark) so the scripts menu stands out.
+              <span className="ui-btn max-w-[280px] !bg-[var(--text)] font-semibold !text-[var(--panel)] shadow-sm hover:opacity-85">
+                <FileText size={15} className="flex-none opacity-70" />
                 <span className="truncate">{script.titlePage.title || 'Untitled'}</span>
-                <ChevronDown size={14} className="flex-none text-[var(--muted)]" />
+                <ChevronDown size={14} className="flex-none opacity-70" />
               </span>
             )}
           >
             {(close) => (
               <div>
+                <button
+                  className="ui-menu-item"
+                  onClick={() => {
+                    setModal('home')
+                    close()
+                  }}
+                >
+                  <span className="flex items-center gap-2">
+                    <Home size={14} /> Scripts home
+                  </span>
+                  <span className="text-[11px] text-[var(--faint)]">pages, export, delete</span>
+                </button>
+                <div className="my-1 h-px bg-[var(--border)]" />
                 <div className="px-2.5 pt-1 pb-1 text-[11px] font-semibold text-[var(--muted)] uppercase">Scripts</div>
                 <div className="thin-scroll max-h-80 overflow-y-auto">
                   {listScripts().map((m) => (
@@ -979,7 +996,7 @@ export default function App() {
               <button
                 key={v}
                 className={`rounded-md px-2.5 py-1 text-[12.5px] font-medium whitespace-nowrap ${prefs.view === v ? 'bg-[var(--panel)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--text)]'}`}
-                onClick={() => setPrefs({ ...prefs, view: v, ...(v === 'split' ? { leftOpen: false, rightOpen: false } : {}) })}
+                onClick={() => setPrefs({ ...prefs, view: v, ...(v === 'split' ? { leftOpen: false, rightOpen: false } : v === 'script' ? { leftOpen: true, rightOpen: true } : {}) })}
               >
                 {v === 'script' ? 'Script' : v === 'split' ? 'Split' : 'Beat Board'}
               </button>
@@ -1248,6 +1265,34 @@ export default function App() {
             scrollToBlock(i)
           }}
           onDownload={() => download(`${safeName(script.titlePage.title)}_breakdown.csv`, new Blob([breakdownCsv(buildBreakdown(editor.state.doc))], { type: 'text/csv' }))}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal === 'home' && (
+        <ScriptsHome
+          currentId={script.id}
+          getCurrent={() => ({ ...scriptRef.current, content: editor?.getJSON() ?? scriptRef.current.content })}
+          onOpen={(s) => {
+            if (s.id !== script.id) switchScript(s)
+            setModal(null)
+          }}
+          onNew={() => {
+            switchScript(createScript('blank'))
+            setModal(null)
+          }}
+          onImport={() => {
+            setModal(null)
+            fileInput.current?.click()
+          }}
+          onDeleted={(id) => {
+            setTick((t) => t + 1)
+            if (id === script.id) {
+              // Deleted the open script: open the next one, or a blank page if none are left.
+              const next = listScripts()[0]
+              switchScript((next && loadScript(next.id)) || createScript('blank'))
+            }
+          }}
+          download={download}
           onClose={() => setModal(null)}
         />
       )}
