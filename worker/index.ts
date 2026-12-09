@@ -120,6 +120,7 @@ label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:14p
 input{width:100%;font:16px/1.3 inherit;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--ink);outline:none}input:focus{border-color:var(--accent)}
 button{width:100%;margin-top:22px;height:44px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:600 15px inherit;cursor:pointer}
 .alt{display:block;text-align:center;margin-top:14px;font-size:13px;color:var(--muted);text-decoration:none}.alt:hover{color:var(--accent)}
+.note{text-align:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .err{background:#e5484d1a;color:#e5484d;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:6px}
 </style></head><body>
 <form method="post" action="/login">
@@ -128,6 +129,7 @@ ${error ? `<div class="err">${error}</div>` : ''}
 <label for="u">Username</label><input id="u" name="username" autocomplete="username" autofocus required>
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
 <button type="submit">Sign in</button>
+<div class="note">For a free account, contact the admin.</div>
 <a class="alt" href="/">← Back</a>
 </form></body></html>`
 }
