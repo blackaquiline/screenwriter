@@ -28,11 +28,34 @@ function registerFonts(doc: jsPDF) {
   }
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const h = hex.replace('#', '')
-  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h
-  const n = parseInt(full, 16)
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+type Rgb = [number, number, number]
+
+/**
+ * Turn a stored color into RGB. Colors picked in the app are hex, but colors that come in
+ * through copy and paste are stored the way the browser writes them, as rgb() or rgba().
+ * Semi-transparent colors are blended over white paper. Returns null for anything unreadable.
+ */
+export function parseColor(value: string): Rgb | null {
+  const v = value.trim().toLowerCase()
+  let rgb: Rgb
+  let alpha = 1
+  const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(v)
+  const fn = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(v)
+  if (hex) {
+    let h = hex[1]
+    if (h.length <= 4) h = h.split('').map((c) => c + c).join('')
+    rgb = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
+    if (h.length === 8) alpha = parseInt(h.slice(6, 8), 16) / 255
+  } else if (fn) {
+    rgb = [Number(fn[1]), Number(fn[2]), Number(fn[3])]
+    if (fn[4] !== undefined) alpha = fn[4].endsWith('%') ? parseFloat(fn[4]) / 100 : Number(fn[4])
+  } else {
+    return null
+  }
+  if (rgb.some((n) => !Number.isFinite(n)) || !Number.isFinite(alpha)) return null
+  if (alpha <= 0) return null
+  const a = Math.min(1, alpha)
+  return rgb.map((n) => Math.round(Math.min(255, Math.max(0, n)) * a + 255 * (1 - a))) as Rgb
 }
 
 function drawTitlePage(doc: jsPDF, tp: TitlePage) {
@@ -133,17 +156,19 @@ export function buildPdf(blocks: Block[], opts: PdfOptions): Blob {
 
       for (const run of line.runs) {
         const w = run.text.length * CHAR
-        if (!opts.clean && run.bg) {
-          doc.setFillColor(...hexToRgb(run.bg))
+        const bg = !opts.clean && run.bg ? parseColor(run.bg) : null
+        const color = !opts.clean && run.color ? parseColor(run.color) : null
+        if (bg) {
+          doc.setFillColor(...bg)
           doc.rect(x, y - 1, w, LINE, 'F')
         }
         const style = run.b && run.i ? 'bolditalic' : run.b ? 'bold' : run.i ? 'italic' : 'normal'
         doc.setFont(FONT, style)
-        if (!opts.clean && run.color) doc.setTextColor(...hexToRgb(run.color))
+        if (color) doc.setTextColor(...color)
         else doc.setTextColor(0, 0, 0)
         doc.text(run.text, x, y + 0.5, { baseline: 'top' })
         if (run.u) {
-          doc.setDrawColor(...(!opts.clean && run.color ? hexToRgb(run.color) : ([0, 0, 0] as [number, number, number])))
+          doc.setDrawColor(...(color ?? ([0, 0, 0] as Rgb)))
           doc.setLineWidth(0.6)
           doc.line(x, y + 10.5, x + w, y + 10.5)
         }
