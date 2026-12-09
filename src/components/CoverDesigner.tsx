@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 import type { ChainedCommands, Editor } from '@tiptap/core'
-import { Placeholder, UndoRedo } from '@tiptap/extensions'
+import { Placeholder } from '@tiptap/extensions'
 import { EditorContent, useEditor } from '@tiptap/react'
 import {
   AlignCenter,
@@ -17,10 +17,12 @@ import {
   LayoutTemplate,
   Minus,
   Plus,
+  Redo2,
   SendToBack,
   Trash2,
   Type,
   Underline,
+  Undo2,
 } from 'lucide-react'
 import {
   COVER_FONTS,
@@ -41,11 +43,13 @@ import {
   titlePageFromCover,
 } from '../lib/cover'
 import { TEXT_COLORS, type CoverDesign, type CoverItem, type CoverTextItem, type Script, type TitlePage } from '../lib/types'
+import { MOD } from './Modals'
 import { Popover } from './Popover'
 
 const PAGE_W = PAGE_W_IN * PX_PER_IN
 const PAGE_H = PAGE_H_IN * PX_PER_IN
 const SNAP_IN = 0.08
+const NO_HISTORY = 'none'
 
 type DragMode = 'move' | 'w' | 'e' | 'nw' | 'ne' | 'sw' | 'se'
 
@@ -71,8 +75,8 @@ function TextBox({
 }) {
   const editor = useEditor({
     extensions: [
+      // No per-box undo: the designer keeps one history for the whole page.
       ...coverExtensions(),
-      UndoRedo,
       Placeholder.configure({ placeholder: item.field ? FIELD_LABELS[item.field] : 'Type here' }),
     ],
     content: item.doc as object,
@@ -161,10 +165,59 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
   }, [])
   const bump = useCallback(() => setTick((n) => n + 1), [])
 
-  const update = useCallback((id: string, patch: Partial<CoverItem>) => {
-    setItems((list) => list.map((it) => (it.id === id ? ({ ...it, ...patch } as CoverItem) : it)))
-    setDirty(true)
+  /* ---------- Undo history ---------- */
+  // One history for the whole page: text, formatting, pictures and layout. Typing in a box (or
+  // nudging, or sliding opacity) within a second counts as one step; a drag is one step.
+  const past = useRef<CoverItem[][]>([])
+  const future = useRef<CoverItem[][]>([])
+  const lastStep = useRef<{ key: string; at: number } | null>(null)
+  /** Bumped on undo and redo so the text boxes reload their content. */
+  const [rev, setRev] = useState(0)
+
+  const record = useCallback((key?: string) => {
+    if (key === NO_HISTORY) return
+    const now = Date.now()
+    const last = lastStep.current
+    if (key && last && last.key === key && now - last.at < 1000) {
+      last.at = now
+      return
+    }
+    past.current.push(itemsRef.current)
+    if (past.current.length > 200) past.current.shift()
+    future.current = []
+    lastStep.current = key ? { key, at: now } : null
   }, [])
+
+  const change = useCallback(
+    (fn: (list: CoverItem[]) => CoverItem[], key?: string) => {
+      record(key)
+      const next = fn(itemsRef.current)
+      itemsRef.current = next
+      setItems(next)
+      setDirty(true)
+    },
+    [record],
+  )
+
+  const update = useCallback(
+    (id: string, patch: Partial<CoverItem>, key?: string) => change((list) => list.map((it) => (it.id === id ? ({ ...it, ...patch } as CoverItem) : it)), key),
+    [change],
+  )
+  const updateText = useCallback((id: string, patch: Partial<CoverTextItem>) => update(id, patch, `text:${id}`), [update])
+
+  const travel = (from: React.RefObject<CoverItem[][]>, to: React.RefObject<CoverItem[][]>) => {
+    const prev = from.current.pop()
+    if (!prev) return
+    to.current.push(itemsRef.current)
+    lastStep.current = null
+    itemsRef.current = prev
+    setItems(prev)
+    setRev((n) => n + 1)
+    setDirty(true)
+    if (selectedId && !prev.some((it) => it.id === selectedId)) setSelectedId(null)
+  }
+  const undo = () => travel(past, future)
+  const redo = () => travel(future, past)
 
   // Fit the page to the window.
   useLayoutEffect(() => {
@@ -203,6 +256,7 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
       const sy = e.clientY
       const k = PX_PER_IN * scale
       const aspect = start.kind === 'image' ? start.h / start.w : 1
+      let moved = false
       const move = (ev: PointerEvent) => {
         const dx = (ev.clientX - sx) / k
         const dy = (ev.clientY - sy) / k
@@ -243,7 +297,9 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
           patch = { w, h: hh, x: left ? start.x + start.w - w : start.x, y: top ? start.y + start.h - hh : start.y }
         }
         setGuides({ v, h })
-        update(id, patch)
+        if (!moved) record()
+        moved = true
+        update(id, patch, NO_HISTORY)
       }
       const up = () => {
         window.removeEventListener('pointermove', move)
@@ -253,7 +309,7 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', up)
     },
-    [scale, update],
+    [scale, update, record],
   )
 
   /* ---------- Items ---------- */
@@ -261,28 +317,25 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
 
   const removeSelected = () => {
     if (!selected) return
-    setItems((list) => list.filter((it) => it.id !== selected.id))
+    change((list) => list.filter((it) => it.id !== selected.id))
     setSelectedId(null)
-    setDirty(true)
   }
 
   const reorder = (to: 'front' | 'back' | 'up' | 'down') => {
     if (!selected) return
-    setItems((list) => {
+    change((list) => {
       const i = list.findIndex((it) => it.id === selected.id)
       const next = list.filter((_, k) => k !== i)
       const at = to === 'front' ? next.length : to === 'back' ? 0 : to === 'up' ? Math.min(next.length, i + 1) : Math.max(0, i - 1)
       next.splice(at, 0, list[i])
       return next
     })
-    setDirty(true)
   }
 
   const addText = () => {
     const it = newTextItem(PAGE_W_IN / 2 - 1.5, PAGE_H_IN / 2 - 0.2)
-    setItems((list) => [...list, it])
+    change((list) => [...list, it])
     setSelectedId(it.id)
-    setDirty(true)
     setTimeout(() => editors.current.get(it.id)?.chain().focus().selectAll().run(), 50)
   }
 
@@ -299,9 +352,8 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
         }
         used += src.length
         const it = newImageItem(src, width, height, at)
-        setItems((list) => [...list, it])
+        change((list) => [...list, it])
         setSelectedId(it.id)
-        setDirty(true)
       } catch (err) {
         setNotice(err instanceof Error ? err.message : "That picture couldn't be added.")
       }
@@ -317,9 +369,8 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
     setConfirmReset(false)
     const tp = titlePageFromCover({ v: 1, items }, script.titlePage)
     const pictures = items.filter((it) => it.kind === 'image')
-    setItems([...pictures, ...defaultCover(tp).items])
+    change(() => [...pictures, ...defaultCover(tp).items])
     setSelectedId(null)
-    setDirty(true)
   }
 
   const save = () => {
@@ -333,6 +384,15 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
     const inText = () => !!(document.activeElement as HTMLElement | null)?.closest?.('.ProseMirror')
     const inField = () => !!(document.activeElement as HTMLElement | null)?.closest?.('input, select, textarea')
     const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey
+      const k = e.key.toLowerCase()
+      if (mod && !e.altKey && !inField() && (k === 'z' || (k === 'y' && !e.shiftKey))) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (k === 'y' || e.shiftKey) redo()
+        else undo()
+        return
+      }
       if (e.key === 'Escape') {
         if (inText()) (document.activeElement as HTMLElement).blur()
         else if (selectedId) setSelectedId(null)
@@ -349,7 +409,7 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
       if (d) {
         e.preventDefault()
-        update(selected.id, { x: selected.x + d[0], y: selected.y + d[1] })
+        update(selected.id, { x: selected.x + d[0], y: selected.y + d[1] }, `nudge:${selected.id}`)
       }
     }
     const onPaste = (e: ClipboardEvent) => {
@@ -359,10 +419,10 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
       e.stopPropagation()
       void addImages(files)
     }
-    document.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
     document.addEventListener('paste', onPaste, true)
     return () => {
-      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, true)
       document.removeEventListener('paste', onPaste, true)
     }
   })
@@ -371,6 +431,7 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
   /** Apply to the selected words, or to the whole box when nothing is selected. */
   const fmt = (fn: (c: ChainedCommands) => ChainedCommands) => {
     if (!ed) return
+    lastStep.current = null // formatting is its own undo step, not part of the typing before it
     const { from, to, empty } = ed.state.selection
     if (empty || !ed.isFocused) fn(ed.chain().focus().selectAll()).setTextSelection({ from, to }).run()
     else fn(ed.chain().focus()).run()
@@ -406,6 +467,13 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
         </button>
         <button className="ui-btn border border-[var(--border)]" onMouseDown={keep} onClick={() => fileRef.current?.click()} title="Add a picture or logo (you can also drop or paste one onto the page)">
           <ImagePlus size={14} /> Picture
+        </button>
+        <span className="mx-1 h-6 w-px bg-[var(--border)]" />
+        <button className={btn(false, !past.current.length)} onMouseDown={keep} onClick={undo} title={`Undo (${MOD}+Z)`} aria-label="Undo">
+          <Undo2 size={15} />
+        </button>
+        <button className={btn(false, !future.current.length)} onMouseDown={keep} onClick={redo} title={`Redo (${MOD}+Shift+Z)`} aria-label="Redo">
+          <Redo2 size={15} />
         </button>
         <span className="mx-1 h-6 w-px bg-[var(--border)]" />
 
@@ -532,7 +600,7 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
               min={10}
               max={100}
               value={Math.round((selected.opacity ?? 1) * 100)}
-              onChange={(e) => update(selected.id, { opacity: Number(e.target.value) / 100 })}
+              onChange={(e) => update(selected.id, { opacity: Number(e.target.value) / 100 }, `opacity:${selected.id}`)}
               className="w-20"
             />
           </label>
@@ -587,12 +655,12 @@ export function CoverDesigner({ script, onSave, onClose }: { script: Script; onS
             {items.map((it, i) =>
               it.kind === 'text' ? (
                 <TextBox
-                    key={it.id}
+                    key={`${it.id}:${rev}`}
                     item={it}
                     index={i}
                     selected={it.id === selectedId}
                     onSelect={select}
-                    onChange={update}
+                    onChange={updateText}
                     onStartDrag={startDrag}
                     register={register}
                     onTx={bump}
