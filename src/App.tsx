@@ -1051,6 +1051,7 @@ export default function App() {
               return (
                 <div>
                   {item(<Search size={14} />, 'Find and replace…', () => openFind(true), isMac ? '⌘⇧H' : 'Ctrl+H')}
+                  {item(<FileText size={14} />, 'Edit title page…', () => setModal('title'))}
                   {item(<History size={14} />, 'Drafts & snapshots…', () => setModal('drafts'))}
                   {item(<BarChart3 size={14} />, 'Script insights…', () => setModal('insights'))}
                   {item(<ClipboardList size={14} />, 'Scene breakdown…', () => setModal('breakdown'))}
