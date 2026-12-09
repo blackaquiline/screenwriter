@@ -185,7 +185,7 @@ export interface Prefs {
   theme: Theme
   leftOpen: boolean
   rightOpen: boolean
-  rightTab: 'cast' | 'stash' | 'notes'
+  rightTab: 'cast' | 'stash' | 'notes' | 'thesaurus'
   view: 'script' | 'split' | 'board'
   dailyGoal: number
 }

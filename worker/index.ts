@@ -20,6 +20,7 @@ import { adminPage, esc } from './admin'
 import { deleteUserScripts, handleCloud, usageByUser, type D1 } from './cloud'
 import { deleteUserDictionary, handleDictionary } from './dictionary'
 import { handleThesaurus } from './thesaurus'
+import { handleWordHippo } from './wordhippo'
 import { USERNAME_RE, checkPassword, getUser, listUsers, setPassword, suggestPassword, type KV } from './users'
 
 interface Env {
@@ -195,6 +196,8 @@ export default {
 
     // Public so the free version at /write gets synonyms too. Only looks up single words or short phrases.
     if (url.pathname === '/api/thesaurus') return handleThesaurus(request)
+    // Full WordHippo results for the Thesaurus tab (WordHippo has no API, see worker/wordhippo.ts).
+    if (url.pathname === '/api/wordhippo') return handleWordHippo(request)
 
     if (url.pathname === '/admin' || url.pathname === '/admin/') {
       if (!session) return Response.redirect(new URL('/login', url).toString(), 303)

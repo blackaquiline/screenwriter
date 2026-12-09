@@ -56,6 +56,7 @@ import { FloatingToolbar } from './components/FloatingToolbar'
 import { EditorContextMenu } from './components/EditorContextMenu'
 import { FindReplace } from './components/FindReplace'
 import { SpellCheckPanel } from './components/SpellCheckPanel'
+import { ThesaurusPanel } from './components/ThesaurusPanel'
 import { spell } from './spell/engine'
 import { SpellCheck as SpellCheckExtension } from './spell/plugin'
 import { ExportModal, HelpModal, isMac, MOD } from './components/Modals'
@@ -1340,13 +1341,13 @@ export default function App() {
         {showRight && (
           <aside className={`sidebar-right ${prefs.view === 'split' ? 'sidebar-overlay' : ''} flex w-80 flex-none flex-col border-l border-[var(--border)] bg-[var(--panel-2)]`}>
             <div className="flex flex-none gap-1 px-3 pt-3 pb-2">
-              {(['cast', 'stash', 'notes'] as const).map((t) => (
+              {(['cast', 'stash', 'notes', 'thesaurus'] as const).map((t) => (
                 <button
                   key={t}
-                  className={`ui-btn !h-7 flex-1 justify-center !text-[12.5px] ${prefs.rightTab === t ? 'active' : 'text-[var(--muted)]'}`}
+                  className={`ui-btn !h-7 flex-1 justify-center !px-1 !text-[12.5px] ${prefs.rightTab === t ? 'active' : 'text-[var(--muted)]'}`}
                   onClick={() => setPrefs({ ...prefs, rightTab: t })}
                 >
-                  {t === 'cast' ? 'Cast' : t === 'stash' ? `Stash${stash.length ? ` ${stash.length}` : ''}` : 'Notes'}
+                  {t === 'cast' ? 'Cast' : t === 'stash' ? `Stash${stash.length ? ` ${stash.length}` : ''}` : t === 'notes' ? 'Notes' : 'Thesaurus'}
                 </button>
               ))}
             </div>
@@ -1377,6 +1378,7 @@ export default function App() {
                   onChange={(notes) => updateScript({ notes })}
                 />
               )}
+              {prefs.rightTab === 'thesaurus' && <ThesaurusPanel key={script.id} editor={editor} />}
             </div>
           </aside>
         )}
