@@ -26,6 +26,7 @@ import {
   Settings,
   Focus,
   HelpCircle,
+  LogIn,
   LogOut,
   Home,
   Users,
@@ -671,7 +672,7 @@ export default function App() {
   const restoreFromDrive = useCallback(
     (raw: string) => {
       const data = JSON.parse(raw) as { script?: Script }
-      if (!data.script) throw new Error('That file is not a Screenwriter backup.')
+      if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
       const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, updatedAt: Date.now() })
       s.titlePage = { ...s.titlePage, title: `${s.titlePage.title || 'Untitled'} (from Drive)` }
       saveScript(s)
@@ -1033,6 +1034,11 @@ export default function App() {
                       <a className="ui-menu-item" href="/home">
                         <span className="flex items-center gap-2">
                           <Home size={14} /> Home page
+                        </span>
+                      </a>
+                      <a className="ui-menu-item" href={FREE_MODE ? '/login' : '/logout'}>
+                        <span className="flex items-center gap-2">
+                          {FREE_MODE ? <LogIn size={14} /> : <LogOut size={14} />} {FREE_MODE ? 'Sign in' : ME ? `Sign out (${ME.name})` : 'Sign out'}
                         </span>
                       </a>
                     </>
