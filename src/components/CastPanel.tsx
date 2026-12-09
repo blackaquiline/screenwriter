@@ -1,8 +1,20 @@
-import { GripVertical, Palette } from 'lucide-react'
+import { GripVertical, Palette, Pencil } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { CastEntry } from '../lib/docModel'
 import { HIGHLIGHT_COLORS, TEXT_COLORS, type CastColor, type ScriptSettings } from '../lib/types'
 import { Popover, Toggle } from './Popover'
+import { RenameField } from './RenameField'
+
+/** A starter set; any emoji can be typed or pasted into the field below it. */
+const EMOJI = ['😀', '😎', '🤓', '😈', '👻', '🤖', '👽', '🦊', '🐺', '🐱', '🦁', '🐍', '🦉', '🌹', '🔥', '⭐', '💎', '❤️', '💀', '🎭', '🕵️', '👮', '👩‍⚕️', '👨‍🍳', '🧙', '👑', '🎸', '🔪', '💼', '🚀']
+
+/** The first emoji (one user-perceived character) in a string, or undefined. */
+function firstEmoji(s: string): string | undefined {
+  const t = s.trim()
+  if (!t) return undefined
+  const seg = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? [...new Intl.Segmenter().segment(t)][0]?.segment : [...t][0]
+  return seg && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(seg) ? seg : undefined
+}
 
 /**
  * Applies the user's custom order: names they placed come first in that order,
@@ -22,6 +34,7 @@ export function CastPanel({
   sort,
   order,
   onColor,
+  onRename,
   onSettings,
   onOrder,
   onJump,
@@ -33,12 +46,16 @@ export function CastPanel({
   sort: 'auto' | 'custom'
   order: string[]
   onColor: (name: string, c: CastColor) => void
+  /** Rename a character everywhere in the script. */
+  onRename: (oldName: string, newName: string) => void
   onSettings: (s: Partial<ScriptSettings>) => void
   onOrder: (sort: 'auto' | 'custom', order?: string[]) => void
   onJump: (name: string) => void
 }) {
   const [drag, setDrag] = useState<number | null>(null)
   const [over, setOver] = useState<number | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [emojiText, setEmojiText] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const shown = orderCast(cast, sort, order)
 
@@ -120,7 +137,7 @@ export function CastPanel({
             <div
               key={c.name}
               className={`group relative flex items-center gap-2 rounded-lg py-1.5 pr-2 pl-0.5 hover:bg-[var(--hover)] ${drag === i ? 'opacity-40' : ''}`}
-              draggable={shown.length > 1}
+              draggable={shown.length > 1 && renaming !== c.name}
               onDragStart={(e) => {
                 setDrag(i)
                 e.dataTransfer.effectAllowed = 'move'
@@ -160,65 +177,138 @@ export function CastPanel({
               ) : (
                 <span className="w-3.5 flex-none" />
               )}
-              <span className="swatch !h-3.5 !w-3.5 !cursor-default" style={{ background: col.color ?? 'transparent', borderColor: col.color ? 'transparent' : 'var(--border)' }} />
-              <button className="min-w-0 flex-1 truncate text-left text-[13px]" onClick={() => onJump(c.name)} title="Jump to first appearance">
-                <span
-                  className="rounded px-0.5 font-medium"
-                  style={{ color: col.color, background: col.bg, ...(col.bg ? { color: col.color ?? '#1a1a1a' } : {}) }}
+              {renaming === c.name ? (
+                <RenameField
+                  value={c.name}
+                  existing={cast.map((x) => x.name)}
+                  what="character"
+                  onCancel={() => setRenaming(null)}
+                  onRename={(next) => {
+                    setRenaming(null)
+                    onRename(c.name, next)
+                  }}
+                />
+              ) : (
+                <>
+                  {col.emoji ? (
+                    <span className="flex h-3.5 w-3.5 flex-none items-center justify-center text-[13px] leading-none" aria-hidden="true">
+                      {col.emoji}
+                    </span>
+                  ) : (
+                    <span className="swatch !h-3.5 !w-3.5 !cursor-default" style={{ background: col.color ?? 'transparent', borderColor: col.color ? 'transparent' : 'var(--border)' }} />
+                  )}
+                  <button
+                    className="min-w-0 flex-1 truncate text-left text-[13px]"
+                    onClick={() => onJump(c.name)}
+                    onDoubleClick={() => setRenaming(c.name)}
+                    title="Jump to first appearance. Double-click to rename."
+                  >
+                    <span className="rounded px-0.5 font-medium" style={{ color: col.color, background: col.bg, ...(col.bg ? { color: col.color ?? '#1a1a1a' } : {}) }}>
+                      {c.name}
+                    </span>
+                    <span className="ml-1.5 text-[11px] text-[var(--faint)]">{c.cues}</span>
+                  </button>
+                  <button
+                    className="ui-icon-btn !h-7 !w-7 opacity-0 group-hover:opacity-60 hover:!opacity-100 focus:opacity-100"
+                    title={`Rename ${c.name} everywhere`}
+                    aria-label={`Rename ${c.name}`}
+                    onClick={() => setRenaming(c.name)}
+                  >
+                    <Pencil size={14} />
+                  </button>
+                </>
+              )}
+              {renaming !== c.name && (
+                <Popover
+                  align="right"
+                  className="w-[244px] p-3"
+                  title={`Color and emoji for ${c.name}`}
+                  trigger={() => (
+                    <span className="ui-icon-btn !h-7 !w-7 opacity-60 group-hover:opacity-100">
+                      <Palette size={15} />
+                    </span>
+                  )}
                 >
-                  {c.name}
-                </span>
-                <span className="ml-1.5 text-[11px] text-[var(--faint)]">{c.cues}</span>
-              </button>
-              <Popover
-                align="right"
-                className="w-[232px] p-3"
-                title={`Colors for ${c.name}`}
-                trigger={() => (
-                  <span className="ui-icon-btn !h-7 !w-7 opacity-60 group-hover:opacity-100">
-                    <Palette size={15} />
-                  </span>
-                )}
-              >
-                {() => (
-                  <div className="space-y-3">
-                    <div>
-                      <div className="mb-1.5 text-[11px] font-semibold text-[var(--muted)] uppercase">Text color</div>
-                      <div className="flex flex-wrap gap-2">
-                        {TEXT_COLORS.map((t) => (
+                  {() => (
+                    <div className="space-y-3">
+                      <div>
+                        <div className="mb-1.5 text-[11px] font-semibold text-[var(--muted)] uppercase">Text color</div>
+                        <div className="flex flex-wrap gap-2">
+                          {TEXT_COLORS.map((t) => (
+                            <button
+                              key={t.value}
+                              className={`swatch ${col.color === t.value ? 'selected' : ''}`}
+                              style={{ background: t.value }}
+                              title={t.name}
+                              onClick={() => onColor(c.name, { ...col, color: t.value })}
+                            />
+                          ))}
                           <button
-                            key={t.value}
-                            className={`swatch ${col.color === t.value ? 'selected' : ''}`}
-                            style={{ background: t.value }}
-                            title={t.name}
-                            onClick={() => onColor(c.name, { ...col, color: t.value })}
-                          />
-                        ))}
-                        <button className="swatch flex items-center justify-center text-[10px] text-[var(--muted)]" title="No text color" onClick={() => onColor(c.name, { ...col, color: undefined })}>
-                          ⨯
-                        </button>
+                            className="swatch flex items-center justify-center text-[10px] text-[var(--muted)]"
+                            title="No text color"
+                            onClick={() => onColor(c.name, { ...col, color: undefined })}
+                          >
+                            ⨯
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="mb-1.5 text-[11px] font-semibold text-[var(--muted)] uppercase">Highlight</div>
+                        <div className="flex flex-wrap gap-2">
+                          {HIGHLIGHT_COLORS.map((t) => (
+                            <button
+                              key={t.value}
+                              className={`swatch !rounded-[5px] ${col.bg === t.value ? 'selected' : ''}`}
+                              style={{ background: t.value }}
+                              title={t.name}
+                              onClick={() => onColor(c.name, { ...col, bg: t.value })}
+                            />
+                          ))}
+                          <button
+                            className="swatch !rounded-[5px] flex items-center justify-center text-[10px] text-[var(--muted)]"
+                            title="No highlight"
+                            onClick={() => onColor(c.name, { ...col, bg: undefined })}
+                          >
+                            ⨯
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="mb-1.5 text-[11px] font-semibold text-[var(--muted)] uppercase">Emoji</div>
+                        <div className="grid grid-cols-8 gap-0.5">
+                          {EMOJI.map((em) => (
+                            <button
+                              key={em}
+                              className={`flex h-[26px] items-center justify-center rounded-md text-[15px] hover:bg-[var(--hover)] ${col.emoji === em ? 'bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]' : ''}`}
+                              title={em}
+                              onClick={() => onColor(c.name, { ...col, emoji: col.emoji === em ? undefined : em })}
+                            >
+                              {em}
+                            </button>
+                          ))}
+                          <button
+                            className="flex h-[26px] items-center justify-center rounded-md text-[10px] text-[var(--muted)] hover:bg-[var(--hover)]"
+                            title="No emoji"
+                            onClick={() => onColor(c.name, { ...col, emoji: undefined })}
+                          >
+                            ⨯
+                          </button>
+                        </div>
+                        <input
+                          className="ui-input mt-2 !h-7 !text-[12.5px]"
+                          placeholder="Or type or paste any emoji"
+                          value={emojiText}
+                          onChange={(e) => {
+                            const em = firstEmoji(e.target.value)
+                            setEmojiText(em ? '' : e.target.value)
+                            if (em) onColor(c.name, { ...col, emoji: em })
+                          }}
+                        />
                       </div>
                     </div>
-                    <div>
-                      <div className="mb-1.5 text-[11px] font-semibold text-[var(--muted)] uppercase">Highlight</div>
-                      <div className="flex flex-wrap gap-2">
-                        {HIGHLIGHT_COLORS.map((t) => (
-                          <button
-                            key={t.value}
-                            className={`swatch !rounded-[5px] ${col.bg === t.value ? 'selected' : ''}`}
-                            style={{ background: t.value }}
-                            title={t.name}
-                            onClick={() => onColor(c.name, { ...col, bg: t.value })}
-                          />
-                        ))}
-                        <button className="swatch !rounded-[5px] flex items-center justify-center text-[10px] text-[var(--muted)]" title="No highlight" onClick={() => onColor(c.name, { ...col, bg: undefined })}>
-                          ⨯
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </Popover>
+                  )}
+                </Popover>
+              )}
             </div>
           )
         })}

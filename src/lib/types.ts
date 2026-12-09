@@ -89,6 +89,8 @@ export interface TitlePage {
 export interface CastColor {
   color?: string
   bg?: string
+  /** Shown beside the character's name on screen. Never printed or exported. */
+  emoji?: string
 }
 
 export interface ScriptSettings {
