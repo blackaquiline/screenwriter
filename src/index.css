@@ -109,6 +109,41 @@ body {
   font-size: 12pt;
   line-height: 12pt;
 }
+/* Link above the first page that opens the cover page editor. */
+.paper {
+  position: relative;
+}
+.cover-link {
+  position: absolute;
+  /* Centered in the gap above the first page. */
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+  opacity: 0.75;
+  cursor: pointer;
+  transition: opacity 0.15s, color 0.15s, background 0.15s;
+}
+.cover-link:hover,
+.cover-link:focus-visible {
+  opacity: 1;
+  color: var(--accent);
+  background: var(--panel);
+}
+@media print {
+  .cover-link {
+    display: none;
+  }
+}
 .paper .ProseMirror {
   outline: none;
   width: 6in;
