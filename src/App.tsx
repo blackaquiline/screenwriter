@@ -39,6 +39,7 @@ import {
   Upload,
   Coffee,
   Search,
+  SpellCheck,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BeatBoard, orderByActs, syncCardsToScript, type BoardScene } from './components/BeatBoard'
@@ -54,6 +55,9 @@ import { STASH_MIME, StashPanel } from './components/StashPanel'
 import { FloatingToolbar } from './components/FloatingToolbar'
 import { EditorContextMenu } from './components/EditorContextMenu'
 import { FindReplace } from './components/FindReplace'
+import { SpellCheckPanel } from './components/SpellCheckPanel'
+import { spell } from './spell/engine'
+import { SpellCheck as SpellCheckExtension } from './spell/plugin'
 import { ExportModal, HelpModal, isMac, MOD } from './components/Modals'
 import { CoverDesigner } from './components/CoverDesigner'
 import { coverFor } from './lib/cover'
@@ -165,7 +169,11 @@ export default function App() {
   const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | 'home' | null>(null)
   const [tableRead, setTableRead] = useState(false)
   const [find, setFind] = useState<{ replace: boolean; key: number } | null>(null)
-  const openFind = useCallback((replace: boolean) => setFind((f) => ({ replace: replace || !!f?.replace, key: (f?.key ?? 0) + 1 })), [])
+  const [spellOpen, setSpellOpen] = useState(false)
+  const openFind = useCallback((replace: boolean) => {
+    setSpellOpen(false)
+    setFind((f) => ({ replace: replace || !!f?.replace, key: (f?.key ?? 0) + 1 }))
+  }, [])
   const [activeComment, setActiveComment] = useState<string | null>(null)
   const [showResolved, setShowResolved] = useState(false)
   const [hideTags, setHideTags] = useState(false)
@@ -224,6 +232,7 @@ export default function App() {
         }),
         Suggestions,
         ScreenplaySearch,
+        SpellCheckExtension,
         ScreenplayLayout,
         BreakdownTag,
         CommentAnchor,
@@ -231,7 +240,7 @@ export default function App() {
       content: script.content as object,
       autofocus: 'end',
       editorProps: {
-        attributes: { spellcheck: 'true', 'aria-label': 'Screenplay editor' },
+        attributes: { 'aria-label': 'Screenplay editor' },
         // Pasting screenplay text from other apps keeps scenes, cues, parentheticals and dialogue.
         handlePaste: (view, event) => {
           const data = event.clipboardData
@@ -364,6 +373,20 @@ export default function App() {
     },
     [editor, refreshDecorations],
   )
+
+  // Words and grammar issues the writer chose to ignore in this script.
+  spell.setIgnored(script.spellIgnore ?? [])
+  const ignoreIssue = useCallback(
+    (key: string) => {
+      const list = scriptRef.current.spellIgnore ?? []
+      if (!list.includes(key)) updateScript({ spellIgnore: [...list, key] })
+    },
+    [updateScript],
+  )
+  const openSpelling = useCallback(() => {
+    setFind(null)
+    setSpellOpen(true)
+  }, [])
 
   const updateSettings = useCallback((s: Partial<ScriptSettings>) => updateScript({ settings: { ...scriptRef.current.settings, ...s } }), [updateScript])
   const setCastColor = useCallback(
@@ -857,6 +880,9 @@ export default function App() {
       } else if (!modal && ((mod && e.shiftKey && k === 'h') || (e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'h' && !isMac))) {
         e.preventDefault()
         openFind(true)
+      } else if (e.key === 'F7' && !modal && editor) {
+        e.preventDefault()
+        openSpelling()
       } else if (find && editor && ((mod && k === 'g') || e.key === 'F3')) {
         e.preventDefault()
         gotoMatch(editor.view, e.shiftKey ? -1 : 1)
@@ -872,7 +898,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [focusMode, modal, find, editor, openFind, addComment])
+  }, [focusMode, modal, find, editor, openFind, addComment, openSpelling])
 
   const themeIcon = prefs.theme === 'dark' ? <Moon size={16} /> : prefs.theme === 'sepia' ? <Coffee size={16} /> : <Sun size={16} />
   const showLeft = prefs.leftOpen && !focusMode
@@ -1140,6 +1166,7 @@ export default function App() {
               return (
                 <div>
                   {item(<Search size={14} />, 'Find and replace…', () => openFind(true), isMac ? '⌘⇧H' : 'Ctrl+H')}
+                  {item(<SpellCheck size={14} />, 'Spelling and grammar…', openSpelling, 'F7')}
                   {item(<FileText size={14} />, 'Edit cover page…', () => setModal('title'))}
                   {item(<History size={14} />, 'Drafts & snapshots…', () => setModal('drafts'))}
                   {item(<BarChart3 size={14} />, 'Script insights…', () => setModal('insights'))}
@@ -1248,7 +1275,12 @@ export default function App() {
         )}
 
         <main ref={scrollRef} className={`thin-scroll relative min-w-0 flex-1 overflow-auto ${!focusMode && prefs.view === 'board' ? 'hidden' : ''}`}>
-          {find && editor && (
+          {spellOpen && editor && (
+            <div className="sticky top-3 z-40 flex h-0 justify-end px-3">
+              <SpellCheckPanel key={script.id} editor={editor} cast={cast.map((c) => c.name)} onIgnore={ignoreIssue} onClose={() => setSpellOpen(false)} onToast={showToast} />
+            </div>
+          )}
+          {find && editor && !spellOpen && (
             <div className="sticky top-3 z-40 flex h-0 justify-end px-3">
               <FindReplace
                 key={script.id}
@@ -1300,6 +1332,7 @@ export default function App() {
               onComment={addComment}
               onAddBeat={addBeat}
               onToast={showToast}
+              onIgnore={ignoreIssue}
             />
           )}
         </main>

@@ -732,3 +732,39 @@ body {
     display: none;
   }
 }
+
+/* Spelling (red) and grammar (blue) underlines */
+.spell-error,
+.grammar-error {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-thickness: 1.5px;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+.spell-error {
+  text-decoration-color: #e5484d;
+}
+.grammar-error {
+  text-decoration-color: #3e63dd;
+}
+[data-theme='dark'] .spell-error {
+  text-decoration-color: #ff6369;
+}
+[data-theme='dark'] .grammar-error {
+  text-decoration-color: #849dff;
+}
+.spell-current {
+  background: rgba(255, 140, 0, 0.35);
+  box-shadow: 0 0 0 1px rgba(255, 120, 0, 0.8);
+  border-radius: 2px;
+}
+.spell-panel {
+  height: max-content;
+}
+@media print {
+  .spell-error,
+  .grammar-error {
+    text-decoration: none;
+  }
+}

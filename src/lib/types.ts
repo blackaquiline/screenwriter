@@ -157,6 +157,8 @@ export interface Script {
   comments?: CommentThread[]
   /** Table read voice per character (and "__narrator__"), by voiceURI. */
   voices?: Record<string, string>
+  /** Words and grammar issues "Ignore"d by the spell checker in this script. */
+  spellIgnore?: string[]
   /** Google Drive backup file ids. */
   drive?: { jsonId?: string; fountainId?: string; lastBackup?: number }
   createdAt: number

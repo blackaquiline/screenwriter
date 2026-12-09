@@ -18,6 +18,9 @@ import {
   Volume2,
   Square,
   GitBranch,
+  BookPlus,
+  EyeOff,
+  SpellCheck,
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { altPreview, altsOf, clearAlts, saveAlt, swapAlt } from '../editor/alts'
@@ -25,6 +28,9 @@ import { characterName } from '../lib/layout'
 import { ELEMENT_LABELS, ELEMENT_ORDER, type ElementType } from '../lib/types'
 import { MOD, isMac } from './Modals'
 import { NARRATOR } from './TableRead'
+import { spell } from '../spell/engine'
+import { issueAt } from '../spell/plugin'
+import type { Issue } from '../spell/scan'
 
 /* ---------- Thesaurus lookups (via the Worker, see worker/thesaurus.ts) ---------- */
 
@@ -123,6 +129,8 @@ interface Target {
   word: { word: string; from: number; to: number } | null
   /** Something is being read aloud right now. */
   speaking: boolean
+  /** A misspelled word or grammar issue under the pointer. */
+  issue: Issue | null
 }
 
 type Sub = 'synonyms' | 'element' | 'alts' | 'format' | null
@@ -135,6 +143,8 @@ interface Props {
   onComment: () => void
   onAddBeat: (blockIndex: number) => void
   onToast: (msg: string) => void
+  /** "Ignore" a word or grammar issue in this script. */
+  onIgnore: (key: string) => void
 }
 
 const ALT = isMac ? '⌥' : 'Alt'
@@ -143,11 +153,14 @@ const key = (...k: string[]) => k.join(isMac ? '' : '+')
 /**
  * Right-click menu for the script: synonyms for the word under the pointer, plus element,
  * alts, formatting, read aloud, beat, comment and scene number actions.
- * Shift + right-click (or a second right-click while it's open) shows the browser's own menu, with spelling suggestions.
+ * A misspelled word (red underline) gets spelling suggestions at the top, and a grammar
+ * issue (blue underline) gets its explanation and fix.
+ * Shift + right-click (or a second right-click while it's open) shows the browser's own menu.
  */
-export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneNumbers, onComment, onAddBeat, onToast }: Props) {
+export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneNumbers, onComment, onAddBeat, onToast, onIgnore }: Props) {
   const [t, setT] = useState<Target | null>(null)
   const [syn, setSyn] = useState<{ status: 'loading' | 'ready' | 'error'; data?: Lookup }>({ status: 'loading' })
+  const [sugs, setSugs] = useState<{ status: 'loading' | 'ready'; list: string[] }>({ status: 'loading', list: [] })
   const [sub, setSub] = useState<Sub>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const [subPos, setSubPos] = useState<{ left: number; top: number } | null>(null)
@@ -184,15 +197,22 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
       const blockPos = $pos.before(1)
       const { selection } = editor.state
       const inSel = !selection.empty && hit.pos >= selection.from && hit.pos <= selection.to
+      const issue = issueAt(editor.state, hit.pos)
+      const misspelled = issue?.kind === 'spelling'
       const word = inSel ? null : wordAt(editor, hit.pos)
-      // A selected single word still gets synonyms.
+      // A selected single word still gets synonyms. A spelling or grammar issue gets its fixes instead.
       const selWord = inSel ? editor.state.doc.textBetween(selection.from, selection.to) : ''
-      const w = word ?? (inSel && WORD_RE.test(selWord.trim()) ? { word: selWord.trim(), from: selection.from, to: selection.to } : null)
+      const w = issue ? null : (word ?? (inSel && WORD_RE.test(selWord.trim()) ? { word: selWord.trim(), from: selection.from, to: selection.to } : null))
       const range = inSel ? { from: selection.from, to: selection.to } : (word ?? { from: blockPos + 1, to: blockPos + 1 + $pos.parent.content.size })
-      setT({ x: e.clientX, y: e.clientY, blockPos, blockIndex: $pos.index(0), type: ($pos.parent.attrs.type as ElementType) ?? 'action', ...range, word: w, speaking: typeof speechSynthesis !== 'undefined' && speechSynthesis.speaking })
+      setT({ x: e.clientX, y: e.clientY, blockPos, blockIndex: $pos.index(0), type: ($pos.parent.attrs.type as ElementType) ?? 'action', ...range, word: w, speaking: typeof speechSynthesis !== 'undefined' && speechSynthesis.speaking, issue })
       setSub(null)
       setPos(null)
       setSubPos(null)
+      if (misspelled) {
+        const id = ++lookupId.current
+        setSugs({ status: 'loading', list: [] })
+        spell.suggest(issue.word).then((list) => id === lookupId.current && setSugs({ status: 'ready', list }))
+      }
       if (w) {
         const id = ++lookupId.current
         setSyn({ status: 'loading' })
@@ -244,7 +264,7 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
     const left = Math.max(8, t.x + r.width + 8 > window.innerWidth ? t.x - r.width : t.x)
     const top = Math.max(8, t.y + r.height + 8 > window.innerHeight ? window.innerHeight - r.height - 8 : t.y)
     if (!pos || pos.left !== left || pos.top !== top) setPos({ left, top })
-  }, [t, pos, syn, sub])
+  }, [t, pos, syn, sub, sugs])
   useLayoutEffect(() => {
     if (!sub || !subRef.current || !ref.current) return
     const row = rowRefs.current[sub]?.getBoundingClientRect()
@@ -317,6 +337,9 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
       if (editor.state.doc.textBetween(t.word.from, t.word.to) !== t.word.word) return
       editor.chain().insertContentAt({ from: t.word.from, to: t.word.to }, matchCase(t.word.word, w)).run()
     })
+
+  /** Apply a spelling or grammar fix. (The menu closes on any edit, so the positions are still right.) */
+  const fixIssue = (from: number, to: number, text: string) => run(() => editor.view.dispatch(editor.state.tr.insertText(text, from, to)))
 
   const item = ({ id, icon, label, hint, onClick, checked, disabled, title }: { id: string; icon?: ReactNode; label: ReactNode; hint?: string; onClick: () => void; checked?: boolean; disabled?: boolean; title?: string }) => (
     <button key={id} role="menuitem" className="ui-menu-item !py-[5px] focus:bg-[var(--hover)] focus:outline-none disabled:opacity-40" onClick={onClick} onMouseEnter={(e) => (e.currentTarget.focus(), setSub((s) => (subRef.current?.contains(e.currentTarget) ? s : null)))} disabled={disabled} title={title}>
@@ -451,6 +474,42 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
         onContextMenu={(e) => e.preventDefault()}
         onKeyDown={onKeyDown}
       >
+        {t.issue?.kind === 'spelling' && (
+          <>
+            <div className="flex items-center gap-1.5 px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-[var(--faint)] uppercase">
+              <SpellCheck size={12} className="text-[#e5484d]" /> Spelling <span className="truncate normal-case tracking-normal text-[var(--muted)]">· {t.issue.word}</span>
+            </div>
+            {sugs.status === 'loading' && note(<>Finding suggestions...</>)}
+            {sugs.status === 'ready' && !sugs.list.length && note(<>No suggestions.</>)}
+            {sugs.list.slice(0, 6).map((w, i) =>
+              item({ id: `s-${w}`, label: <span className={i === 0 ? 'font-semibold' : ''}>{w}</span>, onClick: () => fixIssue(t.issue!.from, t.issue!.to, w) }),
+            )}
+            {item({
+              id: 'add-word',
+              icon: <BookPlus size={14} />,
+              label: 'Add to dictionary',
+              title: 'Never flag this word again, in any script',
+              onClick: () =>
+                run(() => {
+                  spell.addWord(t.issue!.word)
+                  onToast(`Added “${t.issue!.word}” to your dictionary.`)
+                }),
+            })}
+            {item({ id: 'ignore-word', icon: <EyeOff size={14} />, label: 'Ignore', title: 'Stop flagging this word in this script', onClick: () => run(() => onIgnore(t.issue!.ignoreKey)) })}
+            {divider}
+          </>
+        )}
+        {t.issue?.kind === 'grammar' && (
+          <>
+            <div className="flex items-center gap-1.5 px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-[var(--faint)] uppercase">
+              <SpellCheck size={12} className="text-[#3e63dd]" /> Grammar
+            </div>
+            {note(<>{t.issue.message}</>)}
+            {t.issue.fixes?.map((f, i) => item({ id: `g-${i}`, label: <span className="font-semibold">{f.label}</span>, onClick: () => fixIssue(f.from, f.to, f.text) }))}
+            {item({ id: 'ignore-grammar', icon: <EyeOff size={14} />, label: 'Ignore', title: 'Stop flagging this in this script', onClick: () => run(() => onIgnore(t.issue!.ignoreKey)) })}
+            {divider}
+          </>
+        )}
         {t.word && (
           <>
             <div className="flex items-center gap-1.5 px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-[var(--faint)] uppercase">
@@ -488,7 +547,7 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
         {item({ id: 'Scene numbers', icon: <Hash size={14} />, label: 'Scene numbers', checked: sceneNumbers, title: 'Show scene numbers in the margins, PDF and exports', onClick: () => run(() => onToggleSceneNumbers(!sceneNumbers)) })}
         {divider}
         <div className="flex items-center gap-1.5 px-2.5 pt-0.5 pb-1 text-[11px] text-[var(--faint)]">
-          <Clapperboard size={11} /> Shift + right-click for spelling
+          <Clapperboard size={11} /> Shift + right-click: browser menu
         </div>
       </div>
       {sub && (

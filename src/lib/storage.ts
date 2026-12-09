@@ -27,7 +27,7 @@ function readMe(): { name: string; admin: boolean } | null {
 }
 export const ME = FREE_MODE ? null : readMe()
 export const IS_ADMIN = !!ME?.admin
-const NS = FREE_MODE ? 'swfree' : ME && !ME.admin ? `swu~${ME.name}` : 'sw'
+export const NS = FREE_MODE ? 'swfree' : ME && !ME.admin ? `swu~${ME.name}` : 'sw'
 
 const INDEX_KEY = `${NS}:index`
 const CURRENT_KEY = `${NS}:current`
