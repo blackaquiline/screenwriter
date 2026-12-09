@@ -1142,6 +1142,11 @@ export default function App() {
                 editor?.commands.focus()
               }
             }}>
+              {!focusMode && (
+                <button type="button" className="cover-link" onMouseDown={(e) => e.stopPropagation()} onClick={() => setModal('title')} title="Edit the cover page (title, author, contact)">
+                  <FileText size={12} /> Edit cover page
+                </button>
+              )}
               <EditorContent editor={editor} />
             </div>
             {!focusMode && threads.some((t) => showResolved || !t.resolved) && (
