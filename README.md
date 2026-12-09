@@ -10,6 +10,16 @@ npm run build    # static site in dist/
 
 The build is a static site (`dist/`). `wrangler.jsonc` deploys it to Cloudflare Workers: connect this repo in the Cloudflare dashboard (Workers & Pages > Create > Import a repository) with build command `npm run build` and deploy command `npx wrangler deploy`.
 
+### Hosting on your own subdomain (Cloudflare Pages)
+
+To serve the app at a subdomain whose DNS stays with another host (for example `script.workingprint.com` on DreamHost), deploy it as a Cloudflare Pages project instead. Pages accepts a single CNAME record from any DNS provider.
+
+- Build command: `npm run build:pages` (builds `dist/` and bundles `worker/` into `dist/_worker.js`)
+- Build output directory: `dist`
+- Bindings (Settings > Bindings): KV namespace `USERS`, D1 database `CLOUD`
+- Secrets (Settings > Variables and Secrets): `AUTH_USER`, `AUTH_PASSWORD`
+- Custom domain: add the subdomain in the Pages project, then add the CNAME record it shows at your DNS host
+
 ## Accounts
 
 - The admin account is set by the Cloudflare secrets `AUTH_USER` and `AUTH_PASSWORD`.
