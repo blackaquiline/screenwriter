@@ -108,6 +108,9 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     ['Paste from another app', 'Screenplay text from Arc Studio, Final Draft, Celtx, PDFs or Fountain keeps its elements'],
     [`${MOD} + B / I / U`, 'Bold, italic, underline'],
     [`${MOD} + Z / Shift + Z`, 'Undo / redo'],
+    [`${MOD} + F`, 'Find, with filters for element type (dialogue, action, character cues…), speaker and range'],
+    [isMac ? '⌘ + Shift + H' : 'Ctrl + H', 'Find and replace. Replace all is one step, so one undo brings everything back'],
+    ['Enter / Shift + Enter', 'In the find box: next / previous match (also F3 or ' + MOD + ' + G)'],
     [`${MOD} + Shift + F`, 'Toggle focus mode (Esc leaves it)'],
   ]
   return (
