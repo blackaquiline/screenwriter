@@ -86,6 +86,44 @@ export interface TitlePage {
   contact: string
 }
 
+/* ---------- Cover page designer ---------- */
+
+/** A text box on the cover. Position and width are in inches from the page's top left corner. */
+export interface CoverTextItem {
+  id: string
+  kind: 'text'
+  x: number
+  y: number
+  w: number
+  /** Rich text as TipTap JSON (paragraphs with bold, italic, underline, font, size, color, alignment). */
+  doc: unknown
+  /** Title page field this box shows. Its text is kept in step with the script's title page. */
+  field?: keyof TitlePage
+  /** Show the text in capitals (the typed text is kept as is). */
+  caps?: boolean
+}
+
+/** A picture on the cover. Position and size are in inches. */
+export interface CoverImageItem {
+  id: string
+  kind: 'image'
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Compressed JPEG or PNG data URL. */
+  src: string
+  opacity?: number
+}
+
+export type CoverItem = CoverTextItem | CoverImageItem
+
+/** The designed cover page. Items are listed back to front. */
+export interface CoverDesign {
+  v: 1
+  items: CoverItem[]
+}
+
 export interface CastColor {
   color?: string
   bg?: string
@@ -101,6 +139,8 @@ export interface ScriptSettings {
 export interface Script {
   id: string
   titlePage: TitlePage
+  /** Designed cover page. Scripts without one use the standard title page layout. */
+  cover?: CoverDesign
   /** TipTap JSON document. */
   content: unknown
   settings: ScriptSettings

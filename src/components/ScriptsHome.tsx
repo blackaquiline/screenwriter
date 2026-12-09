@@ -6,6 +6,7 @@ import { exportFdx } from '../lib/fdx'
 import { exportFountain } from '../lib/fountain'
 import { blockText, paginate } from '../lib/layout'
 import { loadPdf, pdfErrorMessage } from '../lib/pdfLoader'
+import { coverFor } from '../lib/cover'
 import { FREE_MODE, cloudQueue, deleteScript, lastExported, listScripts, loadScript, markExported } from '../lib/storage'
 import type { Block, ElementType, Run, Script } from '../lib/types'
 import { Modal, Toggle } from './Popover'
@@ -355,7 +356,7 @@ function ExportScriptModal({ script, download, onClose }: { script: Script; down
     run(async () => {
       const { buildPdf } = await loadPdf()
       const colored = applyCastColors(blocks, { cast: script.cast, autoColor: script.settings.autoColor, autoColorInText: script.settings.autoColorInText })
-      const blob = buildPdf(clean ? stripColors(colored) : colored, { titlePage: script.titlePage, includeTitlePage: includeTitle, sceneNumbers, clean })
+      const blob = await buildPdf(clean ? stripColors(colored) : colored, { titlePage: script.titlePage, cover: script.cover ? coverFor(script) : undefined, includeTitlePage: includeTitle, sceneNumbers, clean })
       await download(`${name}.pdf`, blob)
     })
   const fdx = () => run(() => download(`${name}.fdx`, new Blob([exportFdx(blocks, script.titlePage, sceneNumbers)], { type: 'application/xml' })))
