@@ -38,6 +38,7 @@ import {
   Trash2,
   Upload,
   Coffee,
+  Search,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BeatBoard, orderByActs, syncCardsToScript, type BoardScene } from './components/BeatBoard'
@@ -51,7 +52,8 @@ import { TableRead } from './components/TableRead'
 import { NotesPanel } from './components/NotesPanel'
 import { STASH_MIME, StashPanel } from './components/StashPanel'
 import { FloatingToolbar } from './components/FloatingToolbar'
-import { ExportModal, HelpModal, MOD, TitlePageModal } from './components/Modals'
+import { FindReplace } from './components/FindReplace'
+import { ExportModal, HelpModal, isMac, MOD, TitlePageModal } from './components/Modals'
 import { Popover } from './components/Popover'
 import { DailyGoal, SprintTimer } from './components/Productivity'
 import { SceneNavigator, type SceneItem } from './components/SceneNavigator'
@@ -61,6 +63,7 @@ import { layoutKey } from './editor/decorations'
 import { ScreenplayLayout } from './editor/decorations'
 import { currentElement, ScreenplayBlock, ScreenplayKeymap } from './editor/ScreenplayBlock'
 import { suggestionPlugin } from './editor/suggestions'
+import { gotoMatch, ScreenplaySearch } from './editor/search'
 import { blockBoundary, cutRange, insertBlocks, previewText, reorderScenes, sceneRanges } from './editor/sceneOps'
 import { applyCastColors, blocksToJSON, detectCast, stripColors } from './lib/docModel'
 import { exportFountain, importFountain } from './lib/fountain'
@@ -153,6 +156,8 @@ export default function App() {
   const [focusMode, setFocusMode] = useState(false)
   const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | null>(null)
   const [tableRead, setTableRead] = useState(false)
+  const [find, setFind] = useState<{ replace: boolean; key: number } | null>(null)
+  const openFind = useCallback((replace: boolean) => setFind((f) => ({ replace: replace || !!f?.replace, key: (f?.key ?? 0) + 1 })), [])
   const [activeComment, setActiveComment] = useState<string | null>(null)
   const [showResolved, setShowResolved] = useState(false)
   const [hideTags, setHideTags] = useState(false)
@@ -210,6 +215,7 @@ export default function App() {
           placeholder: ({ node }) => PLACEHOLDERS[(node.attrs.type as ElementType) ?? 'action'] ?? '',
         }),
         Suggestions,
+        ScreenplaySearch,
         ScreenplayLayout,
         BreakdownTag,
         CommentAnchor,
@@ -748,19 +754,33 @@ export default function App() {
     setModal(null)
   }
 
-  // Global shortcuts: focus mode.
+  // Global shortcuts: focus mode, find and replace.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+      const mod = e.metaKey || e.ctrlKey
+      const k = e.key.toLowerCase()
+      if (mod && e.shiftKey && k === 'f') {
         e.preventDefault()
         setFocusMode((f) => !f)
+      } else if (mod && !e.shiftKey && !e.altKey && k === 'f' && !modal) {
+        e.preventDefault()
+        openFind(false)
+      } else if (!modal && ((mod && e.shiftKey && k === 'h') || (e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'h' && !isMac))) {
+        e.preventDefault()
+        openFind(true)
+      } else if (find && editor && ((mod && k === 'g') || e.key === 'F3')) {
+        e.preventDefault()
+        gotoMatch(editor.view, e.shiftKey ? -1 : 1)
+      } else if (e.key === 'Escape' && find && !modal && !e.defaultPrevented) {
+        setFind(null)
+        editor?.view.focus()
       } else if (e.key === 'Escape' && focusMode && !modal) {
         setFocusMode(false)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [focusMode, modal])
+  }, [focusMode, modal, find, editor, openFind])
 
   const themeIcon = prefs.theme === 'dark' ? <Moon size={16} /> : prefs.theme === 'sepia' ? <Coffee size={16} /> : <Sun size={16} />
   const showLeft = prefs.leftOpen && !focusMode
@@ -1013,6 +1033,7 @@ export default function App() {
               )
               return (
                 <div>
+                  {item(<Search size={14} />, 'Find and replace…', () => openFind(true), isMac ? '⌘⇧H' : 'Ctrl+H')}
                   {item(<History size={14} />, 'Drafts & snapshots…', () => setModal('drafts'))}
                   {item(<BarChart3 size={14} />, 'Script insights…', () => setModal('insights'))}
                   {item(<ClipboardList size={14} />, 'Scene breakdown…', () => setModal('breakdown'))}
@@ -1117,6 +1138,19 @@ export default function App() {
         )}
 
         <main ref={scrollRef} className={`thin-scroll relative min-w-0 flex-1 overflow-auto ${!focusMode && prefs.view === 'board' ? 'hidden' : ''}`}>
+          {find && editor && (
+            <div className="sticky top-3 z-40 flex h-0 justify-end px-3">
+              <FindReplace
+                key={script.id}
+                editor={editor}
+                replaceMode={find.replace}
+                focusKey={find.key}
+                names={cast.map((c) => c.name)}
+                onClose={() => setFind(null)}
+                onToast={showToast}
+              />
+            </div>
+          )}
           <div className={`flex gap-4 px-6 py-10 ${hideTags ? 'hide-tags' : ''}`} style={{ justifyContent: 'safe center' }}>
             <div className="paper" ref={paperRef} onMouseDown={(e) => {
               // Clicking the page margin focuses the editor.

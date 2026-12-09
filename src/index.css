@@ -478,3 +478,45 @@ body {
   box-shadow: -8px 0 0 var(--accent-soft), 8px 0 0 var(--accent-soft);
   border-radius: 2px;
 }
+
+/* Find and replace */
+.search-match {
+  background: rgba(255, 200, 0, 0.35);
+  border-radius: 2px;
+}
+.search-match.search-current {
+  background: rgba(255, 140, 0, 0.75);
+  box-shadow: 0 0 0 1px rgba(255, 120, 0, 0.9);
+}
+[data-theme='dark'] .search-match {
+  background: rgba(255, 200, 0, 0.28);
+}
+[data-theme='dark'] .search-match.search-current {
+  background: rgba(255, 140, 0, 0.6);
+  color: #fff;
+}
+.find-panel {
+  height: max-content;
+}
+.find-panel .find-input:focus-within {
+  border-color: var(--accent);
+}
+.find-panel button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.find-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+.find-chip:hover {
+  background: var(--hover);
+}
+.find-chip.on {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
