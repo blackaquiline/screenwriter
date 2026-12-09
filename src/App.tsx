@@ -52,6 +52,7 @@ import { TableRead } from './components/TableRead'
 import { NotesPanel } from './components/NotesPanel'
 import { STASH_MIME, StashPanel } from './components/StashPanel'
 import { FloatingToolbar } from './components/FloatingToolbar'
+import { EditorContextMenu } from './components/EditorContextMenu'
 import { FindReplace } from './components/FindReplace'
 import { ExportModal, HelpModal, isMac, MOD, TitlePageModal } from './components/Modals'
 import { Popover } from './components/Popover'
@@ -526,6 +527,48 @@ export default function App() {
     showToast('Cards created from scenes')
   }, [boardScenes, updateScript, showToast])
 
+  /** Right-click "Add beat": a Beat Board card for the scene around this paragraph. */
+  const addBeat = useCallback(
+    (blockIndex: number) => {
+      if (!editor) return
+      const doc = editor.state.doc
+      let heading: { sid?: string; text: string } | null = null
+      for (let i = Math.min(blockIndex, doc.childCount - 1); i >= 0; i--) {
+        const n = doc.child(i)
+        if (n.attrs.type === 'scene') {
+          heading = { sid: (n.attrs.sid as string) ?? undefined, text: n.textContent.trim() }
+          break
+        }
+      }
+      const b = scriptRef.current.board ?? defaultBoard()
+      const existing = heading?.sid ? b.cards.find((c) => c.sceneId === heading.sid) : undefined
+      if (existing) {
+        showToast(`"${existing.title || 'This scene'}" already has a beat card`)
+        return
+      }
+      // Same act as the card of the closest earlier scene that has one, else the first act.
+      const order = sceneRanges(doc).map((r) => r.sid)
+      const here = heading?.sid ? order.indexOf(heading.sid) : -1
+      let actId = b.acts[0].id
+      for (let i = here - 1; i >= 0; i--) {
+        const c = b.cards.find((x) => x.sceneId === order[i])
+        if (c) {
+          actId = c.actId
+          break
+        }
+      }
+      const para = doc.child(Math.min(blockIndex, doc.childCount - 1)).textContent.trim()
+      const title = heading?.text || para.slice(0, 60) || 'New beat'
+      const card = { id: uid(), actId, title, synopsis: heading && para !== heading.text ? para.slice(0, 200) : '', storylineId: b.storylines[0]?.id, sceneId: heading?.sid }
+      const lastInAct = b.cards.map((c) => c.actId).lastIndexOf(actId)
+      const cards = [...b.cards]
+      cards.splice(lastInAct + 1, 0, card)
+      updateScript({ board: { ...b, cards: orderByActs(cards, b.acts.map((a) => a.id)) } })
+      showToast(`Added a beat card to ${b.acts.find((a) => a.id === actId)?.title ?? 'the Beat Board'}`)
+    },
+    [editor, updateScript, showToast],
+  )
+
   /* ---------- Stash ---------- */
   const stash: StashItem[] = script.stash ?? []
   const addToStash = useCallback(
@@ -783,6 +826,9 @@ export default function App() {
       } else if (find && editor && ((mod && k === 'g') || e.key === 'F3')) {
         e.preventDefault()
         gotoMatch(editor.view, e.shiftKey ? -1 : 1)
+      } else if (mod && e.altKey && !e.shiftKey && e.code === 'KeyM' && !modal && editor?.isFocused) {
+        e.preventDefault()
+        addComment()
       } else if (e.key === 'Escape' && find && !modal && !e.defaultPrevented) {
         setFind(null)
         editor?.view.focus()
@@ -792,7 +838,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [focusMode, modal, find, editor, openFind])
+  }, [focusMode, modal, find, editor, openFind, addComment])
 
   const themeIcon = prefs.theme === 'dark' ? <Moon size={16} /> : prefs.theme === 'sepia' ? <Coffee size={16} /> : <Sun size={16} />
   const showLeft = prefs.leftOpen && !focusMode
@@ -1208,6 +1254,17 @@ export default function App() {
           </div>
           {editor && <FloatingToolbar editor={editor} onStash={stashSelection} onComment={addComment} />}
           {editor && <SuggestionMenu editor={editor} />}
+          {editor && (
+            <EditorContextMenu
+              editor={editor}
+              sceneNumbers={script.settings.sceneNumbers}
+              voices={script.voices ?? {}}
+              onToggleSceneNumbers={(v) => updateSettings({ sceneNumbers: v })}
+              onComment={addComment}
+              onAddBeat={addBeat}
+              onToast={showToast}
+            />
+          )}
         </main>
 
         {showRight && (

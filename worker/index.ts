@@ -18,6 +18,7 @@
  */
 import { adminPage, esc } from './admin'
 import { deleteUserScripts, handleCloud, usageByUser, type D1 } from './cloud'
+import { handleThesaurus } from './thesaurus'
 import { USERNAME_RE, checkPassword, getUser, listUsers, setPassword, suggestPassword, type KV } from './users'
 
 interface Env {
@@ -185,6 +186,9 @@ export default {
       if (!session) return new Response(JSON.stringify({ error: 'signed_out' }), { status: 401, headers: { 'content-type': 'application/json' } })
       return handleCloud(request, env.CLOUD, session.name, session.admin)
     }
+
+    // Public so the free version at /write gets synonyms too. Only looks up single words or short phrases.
+    if (url.pathname === '/api/thesaurus') return handleThesaurus(request)
 
     if (url.pathname === '/admin' || url.pathname === '/admin/') {
       if (!session) return Response.redirect(new URL('/login', url).toString(), 303)
