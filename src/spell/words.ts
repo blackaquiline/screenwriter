@@ -201,3 +201,28 @@ export const COMMON_FIXES: Record<string, string> = {
   aswell: 'as well',
   incase: 'in case',
 }
+
+/**
+ * Modern, film-industry and literary words that the SCOWL dictionaries miss. "word/model"
+ * gives the word the same endings as model (plurals, -ing, possessives).
+ */
+export const EXTRA_WORDS = `
+liminality petrichor diegetic nondiegetic non-diegetic extradiegetic sonder noir/door noirs neo-noir mise-en-scène mise-en-scene
+showrunner/runner crossfade/fade jumpcut/cut worldbuilding logline/line storyboard/board voiceover/over antihero/hero antiheroine/heroine
+screenwriting/writing screenwriter/writer teleplay/play miniseries docuseries biopic/topic rom-com dramedy/comedy cliffhanger/hanger
+greenlight/light greenlit showrun/run showrunning table-read/read callsheet/sheet slugline/line prelap/lap postlap/lap smash-cut/cut
+whip-pan/pan oner/owner steadicam/camera dolly-zoom/zoom keyframe/frame CGI VFX SFX ADR Foley
+livestream/stream livestreaming livestreamer/streamer vlog/blog vlogger/blogger vlogging influencer/teacher dashcam/camera bodycam/camera
+hangry adulting yeet yeeted onesie/hoodie wifi Wi-Fi WiFi TikTok/clock TikToker Uber/user Lyft FaceTime/time FaceTimed FaceTiming
+Instagram/program Insta Snapchat/chat Venmo PayPal Airbnb/bed Spotify Netflix Hulu YouTube/tube YouTuber/user Zoom/room Slack/back
+iPad/pad iPhone/phone AirPods/pods Bluetooth Gmail/mail Google/doodle googled googling emoji/hero emojis selfie/movie selfies
+smartwatch/watch smartphones/phones touchscreen/screen ringtone/tone voicemail/mail sexting gaslighting/lighting gaslit gaslighter/lighter
+ghosted ghosting doomscroll/scroll doomscrolling bingeable binge-watch/watch binge-watching rideshare/share crowdfund/fund crowdfunding
+cryptocurrency/currency crypto bitcoin/coin blockchain/chain deepfake/fake chatbot/bot ransomware malware spyware hashtag/tag podcaster/caster
+cosplay/play cosplayer/player fandom/random fanfic/topic stan/man stanned stanning rizz bae lowkey highkey sus vibe/tribe vibey vibing
+bougie/goalie normie/movie frenemy/enemy staycation/vacation glamping bromance/romance mansplain/explain mansplaining manspreading
+microaggression/aggression cisgender nonbinary non-binary genderqueer Latinx BIPOC LGBTQ
+okay'd OK'd OKs okaying uh-huh mm-hmm uh-oh huh-uh nuh-uh shh shush/hush
+`
+  .split(/\s+/)
+  .filter(Boolean)

@@ -9,12 +9,12 @@
  * (swapped letters, doubled letters, neighboring keys and a missing apostrophe cost less
  * than other typos) plus how common each word is in film and TV dialogue.
  */
-import { COMMON_FIXES, SCREENPLAY_WORDS, SPOKEN_WORDS } from './words'
+import { COMMON_FIXES, EXTRA_WORDS, SCREENPLAY_WORDS, SPOKEN_WORDS } from './words'
 
 export interface Dictionary {
   correct(word: string): boolean
   suggest(word: string): string[]
-  add(word: string): unknown
+  add(word: string, model?: string): unknown
   remove(word: string): unknown
 }
 
@@ -25,8 +25,15 @@ export class Speller {
   private extra = new Set<string>()
   private dict: Dictionary
 
-  constructor(dict: Dictionary, freq: string[]) {
+  /** extra: more words for the dictionary (SCOWL's rarer words), one per line. */
+  constructor(dict: Dictionary, freq: string[], extra: string[] = []) {
     this.dict = dict
+    for (const w of extra) if (w) dict.add(w)
+    for (const e of EXTRA_WORDS) {
+      const [w, model] = e.split('/')
+      if (model && dict.correct(model)) dict.add(w, model)
+      else dict.add(w)
+    }
     freq.forEach((w, i) => this.rank.has(w) || this.rank.set(w, i))
   }
 
@@ -75,7 +82,9 @@ export class Speller {
     const consider = (c: string, bonus = 0) => {
       if (!c || c.toLowerCase() === lower) return
       const key = c
-      const score = editCost(lower, c.toLowerCase()) + this.freqCost(c) - bonus
+      // Names and acronyms only when nothing ordinary fits: "aswell" is "as well", not "Aspell".
+      const caps = c !== c.toLowerCase() && w === lower ? (c === c.toUpperCase() ? 1 : 0.6) : 0
+      const score = editCost(lower, c.toLowerCase()) + this.freqCost(c) + caps - bonus
       const prev = cands.get(key)
       if (prev === undefined || score < prev) cands.set(key, score)
     }
@@ -111,7 +120,7 @@ export class Speller {
       const ra = this.rank.get(a)
       const rb = this.rank.get(b)
       if (ra !== undefined && rb !== undefined && ra < 10000 && rb < 10000 && okPart(a) && okPart(b) && this.known(a) && this.known(b)) {
-        cands.set(`${a} ${b}`, 0.3 + Math.max(this.freqCost(a), this.freqCost(b)) + 0.6)
+        cands.set(`${a} ${b}`, 0.3 + Math.max(this.freqCost(a), this.freqCost(b)) + 0.8)
       }
     }
 
