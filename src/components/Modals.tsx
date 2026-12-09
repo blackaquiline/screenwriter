@@ -1,53 +1,9 @@
 import { useState } from 'react'
-import { ELEMENT_LABELS, ELEMENT_ORDER, type ScriptSettings, type TitlePage } from '../lib/types'
+import { ELEMENT_LABELS, ELEMENT_ORDER, type ScriptSettings } from '../lib/types'
 import { Modal, Toggle } from './Popover'
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 export const MOD = isMac ? '⌘' : 'Ctrl'
-
-export function TitlePageModal({ value, onSave, onClose }: { value: TitlePage; onSave: (t: TitlePage) => void; onClose: () => void }) {
-  const [t, setT] = useState(value)
-  const field = (k: keyof TitlePage, label: string, multi = false) => (
-    <label className="block">
-      <span className="mb-1 block text-[12px] font-medium text-[var(--muted)]">{label}</span>
-      {multi ? (
-        <textarea className="ui-input min-h-[64px] resize-y" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} />
-      ) : (
-        <input className="ui-input" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} />
-      )}
-    </label>
-  )
-  return (
-    <Modal title="Title page" onClose={onClose}>
-      <div className="space-y-3">
-        {field('title', 'Title')}
-        <div className="grid grid-cols-2 gap-3">
-          {field('credit', 'Credit')}
-          {field('author', 'Author(s)')}
-        </div>
-        {field('source', 'Based on / source', true)}
-        <div className="grid grid-cols-2 gap-3">
-          {field('draftDate', 'Draft date')}
-          {field('contact', 'Contact', true)}
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <button className="ui-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            className="ui-btn !bg-[var(--accent)] !text-white"
-            onClick={() => {
-              onSave(t)
-              onClose()
-            }}
-          >
-            Save
-          </button>
-        </div>
-      </div>
-    </Modal>
-  )
-}
 
 export function ExportModal({
   settings,
@@ -89,7 +45,7 @@ export function ExportModal({
         </button>
       </div>
       <p className="mt-3 text-[11.5px] leading-relaxed text-[var(--muted)]">
-        Fountain and Final Draft files don't carry colors. Bold, italic and underline are kept.
+        Fountain and Final Draft files don't carry colors. Bold, italic and underline are kept. Their title page keeps the cover's title, credit, author, source, date and contact as plain text; pictures, extra text boxes and cover styling appear only in the PDF.
       </p>
     </Modal>
   )

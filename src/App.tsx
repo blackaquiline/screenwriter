@@ -54,7 +54,9 @@ import { STASH_MIME, StashPanel } from './components/StashPanel'
 import { FloatingToolbar } from './components/FloatingToolbar'
 import { EditorContextMenu } from './components/EditorContextMenu'
 import { FindReplace } from './components/FindReplace'
-import { ExportModal, HelpModal, isMac, MOD, TitlePageModal } from './components/Modals'
+import { ExportModal, HelpModal, isMac, MOD } from './components/Modals'
+import { CoverDesigner } from './components/CoverDesigner'
+import { coverFor } from './lib/cover'
 import { Popover } from './components/Popover'
 import { ScriptsHome } from './components/ScriptsHome'
 import { DailyGoal, SprintTimer } from './components/Productivity'
@@ -811,8 +813,9 @@ export default function App() {
   const onPdf = async (includeTitle: boolean) => {
     try {
       const { buildPdf } = await loadPdf()
-      const blob = buildPdf(exportBlocks(), {
+      const blob = await buildPdf(exportBlocks(), {
         titlePage: script.titlePage,
+        cover: script.cover ? coverFor(script) : undefined,
         includeTitlePage: includeTitle,
         sceneNumbers: script.settings.sceneNumbers,
         clean: script.settings.exportClean,
@@ -1002,7 +1005,7 @@ export default function App() {
                           }}
                         >
                           <span className="flex items-center gap-2">
-                            <FileText size={13} /> Edit title page…
+                            <FileText size={13} /> Edit cover page…
                           </span>
                         </button>
                         <button
@@ -1137,7 +1140,7 @@ export default function App() {
               return (
                 <div>
                   {item(<Search size={14} />, 'Find and replace…', () => openFind(true), isMac ? '⌘⇧H' : 'Ctrl+H')}
-                  {item(<FileText size={14} />, 'Edit title page…', () => setModal('title'))}
+                  {item(<FileText size={14} />, 'Edit cover page…', () => setModal('title'))}
                   {item(<History size={14} />, 'Drafts & snapshots…', () => setModal('drafts'))}
                   {item(<BarChart3 size={14} />, 'Script insights…', () => setModal('insights'))}
                   {item(<ClipboardList size={14} />, 'Scene breakdown…', () => setModal('breakdown'))}
@@ -1267,7 +1270,7 @@ export default function App() {
               }
             }}>
               {!focusMode && (
-                <button type="button" className="cover-link" onMouseDown={(e) => e.stopPropagation()} onClick={() => setModal('title')} title="Edit the cover page (title, author, contact)">
+                <button type="button" className="cover-link" onMouseDown={(e) => e.stopPropagation()} onClick={() => setModal('title')} title="Design the cover page: title, author, contact, formatting and pictures">
                   <FileText size={12} /> Edit cover page
                 </button>
               )}
@@ -1378,7 +1381,7 @@ export default function App() {
         }}
       />
 
-      {modal === 'title' && <TitlePageModal value={script.titlePage} onSave={(t) => updateScript({ titlePage: t })} onClose={() => setModal(null)} />}
+      {modal === 'title' && <CoverDesigner script={script} onSave={(cover, titlePage) => updateScript({ cover, titlePage })} onClose={() => setModal(null)} />}
       {modal === 'export' && <ExportModal settings={script.settings} onSettings={updateSettings} onPdf={onPdf} onFountain={onFountain} onFdx={onFdx} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpModal onClose={() => setModal(null)} />}
       {modal === 'drafts' && (
