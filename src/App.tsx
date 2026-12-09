@@ -1186,8 +1186,11 @@ export default function App() {
                   cast={cast}
                   colors={script.cast}
                   settings={script.settings}
+                  sort={script.castSort ?? 'auto'}
+                  order={script.castOrder ?? []}
                   onColor={setCastColor}
                   onSettings={updateSettings}
+                  onOrder={(castSort, castOrder) => updateScript(castOrder ? { castSort, castOrder } : { castSort })}
                   onJump={(name) => {
                     const c = cast.find((x) => x.name === name)
                     if (c) scrollToBlock(c.firstBlock)
