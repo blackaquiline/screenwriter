@@ -18,6 +18,7 @@
  */
 import { adminPage, esc } from './admin'
 import { deleteUserScripts, handleCloud, usageByUser, type D1 } from './cloud'
+import { deleteUserDictionary, handleDictionary } from './dictionary'
 import { handleThesaurus } from './thesaurus'
 import { USERNAME_RE, checkPassword, getUser, listUsers, setPassword, suggestPassword, type KV } from './users'
 
@@ -182,6 +183,11 @@ export default {
     const session = await getSession(env, request.headers.get('cookie'))
     const signedIn = !!session
 
+    if (url.pathname === '/api/dictionary') {
+      if (!session) return new Response(JSON.stringify({ error: 'signed_out' }), { status: 401, headers: { 'content-type': 'application/json' } })
+      return handleDictionary(request, env.CLOUD, session.name)
+    }
+
     if (url.pathname.startsWith('/api/cloud')) {
       if (!session) return new Response(JSON.stringify({ error: 'signed_out' }), { status: 401, headers: { 'content-type': 'application/json' } })
       return handleCloud(request, env.CLOUD, session.name, session.admin)
@@ -267,7 +273,7 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
         notice = { kind: 'err', html: `The username you typed doesn't match <b>${esc(name)}</b>. Nothing was deleted.` }
       } else {
         // Scripts first, so a failure leaves the account in place and the admin can retry.
-        if (env.CLOUD) await deleteUserScripts(env.CLOUD, name)
+        if (env.CLOUD) await Promise.all([deleteUserScripts(env.CLOUD, name), deleteUserDictionary(env.CLOUD, name)])
         await kv.delete(`user:${name}`)
         deleted = name
         notice = { kind: 'ok', html: `Deleted <b>${esc(name)}</b>${env.CLOUD ? ' and their cloud scripts' : ''}. They've been signed out.` }
