@@ -14,6 +14,8 @@ export interface AdminView {
   suggested: string
   notice?: { kind: 'ok' | 'err'; html: string }
   kvMissing?: boolean
+  /** Set when the admin clicked Delete: show the confirmation step for this account. */
+  confirmDelete?: string
 }
 
 export function adminPage(v: AdminView): string {
@@ -23,24 +25,25 @@ export function adminPage(v: AdminView): string {
     return u && u.scripts ? `${u.scripts} script${u.scripts === 1 ? '' : 's'}, ${size(u.bytes)}` : '<span class="muted">none</span>'
   }
   const mine = v.usage?.get(v.admin)
+  const confirm = v.confirmDelete ? confirmDeleteCard(v.confirmDelete, v.usage?.get(v.confirmDelete), size) : ''
   const rows = v.users
     .map(
       (u) => `<tr>
   <td><b>${esc(u.name)}</b></td>
-  <td>${when(u.createdAt)}</td>
-  <td>${when(u.lastLogin)}</td>
-  <td>${cloud(u.name)}</td>
-  <td class="actions">
+  <td data-l="Created">${when(u.createdAt)}</td>
+  <td data-l="Last sign-in">${when(u.lastLogin)}</td>
+  <td data-l="Cloud saves">${cloud(u.name)}</td>
+  <td><div class="actions">
     <form method="post" class="inline">
       <input type="hidden" name="action" value="reset"><input type="hidden" name="username" value="${esc(u.name)}">
       <input name="password" placeholder="New password" minlength="8" required aria-label="New password for ${esc(u.name)}">
       <button class="ghost">Reset password</button>
     </form>
-    <form method="post" class="inline" onsubmit="return confirm('Delete the account ${esc(u.name)}? They will be signed out and their cloud scripts deleted. Scripts saved in their browser stay on their device.')">
-      <input type="hidden" name="action" value="delete"><input type="hidden" name="username" value="${esc(u.name)}">
-      <button class="danger">Delete</button>
+    <form method="post" class="inline">
+      <input type="hidden" name="action" value="confirm-delete"><input type="hidden" name="username" value="${esc(u.name)}">
+      <button class="danger" aria-label="Delete ${esc(u.name)}">Delete</button>
     </form>
-  </td>
+  </div></td>
 </tr>`,
     )
     .join('')
@@ -63,7 +66,8 @@ input{width:100%;font:15px/1.3 inherit;padding:9px 11px;border-radius:8px;border
 button{height:38px;padding:0 14px;border-radius:8px;border:0;background:var(--accent);color:#fff;font:600 14px inherit;cursor:pointer;white-space:nowrap}
 button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}button.danger{background:transparent;color:var(--red);border:1px solid color-mix(in srgb,var(--red) 40%,transparent)}
 table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:0 8px 8px}td{padding:10px 8px;border-top:1px solid var(--line);vertical-align:middle}
-.actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}form.inline{display:flex;gap:6px}form.inline input{width:170px;padding:7px 9px;font-size:14px}form.inline button{height:34px;font-size:13px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.card.danger-zone{border-color:color-mix(in srgb,var(--red) 50%,transparent)}.danger-zone ul{margin:0 0 14px;padding-left:20px}.danger-zone li{margin:2px 0}.danger-zone .row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.danger-zone .row>div{flex:1;min-width:200px}button.solid-danger{background:var(--red);color:#fff}a.cancel{display:inline-flex;align-items:center;height:38px;padding:0 6px}
+@media(max-width:700px){table,tbody,tr,td{display:block}thead{display:none}tr{border-top:1px solid var(--line);padding:10px 0}td{border:0;padding:2px 0}td[data-l]::before{content:attr(data-l) ": ";color:var(--muted);font-size:13px}.actions{justify-content:flex-start;margin-top:8px}form.inline input{width:100%;min-width:0}form.inline{flex:1 1 220px}}form.inline{display:flex;gap:6px}form.inline input{width:170px;padding:7px 9px;font-size:14px}form.inline button{height:34px;font-size:13px}
 .notice{border-radius:10px;padding:12px 14px;margin-bottom:20px;font-size:14px}.notice.ok{background:color-mix(in srgb,var(--green) 14%,transparent)}.notice.err{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
 code{font:14px "Courier Prime","Courier New",monospace;background:color-mix(in srgb,var(--ink) 8%,transparent);padding:2px 6px;border-radius:5px}
 .empty{color:var(--muted);padding:12px 0 0}
@@ -77,7 +81,7 @@ ${v.notice ? `<div class="notice ${v.notice.kind}">${v.notice.html}</div>` : ''}
 ${
   v.kvMissing
     ? `<div class="notice err">Account storage isn't connected yet. In Cloudflare, add a KV namespace binding named <code>USERS</code> to this Worker, then reload.</div>`
-    : `<section class="card"><h2>New account</h2>
+    : `${confirm}<section class="card"><h2>New account</h2>
 <form method="post" class="grid" autocomplete="off">
   <input type="hidden" name="action" value="create">
   <div><label for="nu">Username</label><input id="nu" name="username" required pattern="[a-z0-9][a-z0-9._\\-]{1,31}" title="2 to 32 characters: lowercase letters, numbers, dot, dash or underscore" placeholder="e.g. sam"></div>
@@ -96,6 +100,24 @@ ${
 </main>
 <script>document.querySelectorAll('time[data-t]').forEach(function(e){e.textContent=new Date(+e.dataset.t).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})})</script>
 </body></html>`
+}
+
+function confirmDeleteCard(name: string, usage: UsageRow | undefined, size: (b: number) => string): string {
+  const n = esc(name)
+  const scripts = usage && usage.scripts
+    ? `Permanently deletes their <b>${usage.scripts} cloud script${usage.scripts === 1 ? '' : 's'}</b> (${size(usage.bytes)}). This can't be undone.`
+    : 'They have no cloud scripts, so no scripts are deleted.'
+  return `<section class="card danger-zone" id="confirm-delete"><h2>Delete the account ${n}?</h2>
+<ul>
+  <li>Removes the account and signs ${n} out everywhere. They won't be able to sign in again.</li>
+  <li>${scripts}</li>
+  <li>Scripts saved only in their own browser stay on their device.</li>
+</ul>
+<form method="post" class="row" autocomplete="off">
+  <input type="hidden" name="action" value="delete"><input type="hidden" name="username" value="${n}">
+  <div><label for="cd">Type <b>${n}</b> to confirm</label><input id="cd" name="confirm" required autofocus pattern="${n.replace(/\./g, '\\.')}" title="Type the username exactly"></div>
+  <button class="solid-danger">Delete account</button><a class="cancel" href="/admin">Cancel</a>
+</form></section>`
 }
 
 export { esc }
