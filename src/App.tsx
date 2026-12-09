@@ -69,6 +69,7 @@ import { blockBoundary, cutRange, insertBlocks, previewText, reorderScenes, scen
 import { applyCastColors, blocksToJSON, detectCast, stripColors } from './lib/docModel'
 import { exportFountain, importFountain } from './lib/fountain'
 import { exportFdx, importFdx } from './lib/fdx'
+import { loadPdf, pdfErrorMessage, preloadPdf } from './lib/pdfLoader'
 import * as gdrive from './lib/gdrive'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
 import { BreakdownTag, CommentAnchor } from './editor/marks'
@@ -730,17 +731,25 @@ export default function App() {
     return script.settings.exportClean ? stripColors(withColors) : withColors
   }
 
+  // Load the PDF writer in the background so Download PDF still works after a deploy.
+  useEffect(() => preloadPdf(), [])
+
   const onPdf = async (includeTitle: boolean) => {
-    const { buildPdf } = await import('./lib/pdf')
-    const blob = buildPdf(exportBlocks(), {
-      titlePage: script.titlePage,
-      includeTitlePage: includeTitle,
-      sceneNumbers: script.settings.sceneNumbers,
-      clean: script.settings.exportClean,
-    })
-    await download(`${safeName(script.titlePage.title)}.pdf`, blob)
-    markExported(script.id)
-    setModal(null)
+    try {
+      const { buildPdf } = await loadPdf()
+      const blob = buildPdf(exportBlocks(), {
+        titlePage: script.titlePage,
+        includeTitlePage: includeTitle,
+        sceneNumbers: script.settings.sceneNumbers,
+        clean: script.settings.exportClean,
+      })
+      await download(`${safeName(script.titlePage.title)}.pdf`, blob)
+      markExported(script.id)
+      setModal(null)
+    } catch (e) {
+      console.error('PDF export failed', e)
+      showToast(pdfErrorMessage(e))
+    }
   }
 
   const onFdx = () => {

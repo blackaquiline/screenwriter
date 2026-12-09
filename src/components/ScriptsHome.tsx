@@ -5,6 +5,7 @@ import { applyCastColors, stripColors } from '../lib/docModel'
 import { exportFdx } from '../lib/fdx'
 import { exportFountain } from '../lib/fountain'
 import { blockText, paginate } from '../lib/layout'
+import { loadPdf, pdfErrorMessage } from '../lib/pdfLoader'
 import { FREE_MODE, cloudQueue, deleteScript, lastExported, listScripts, loadScript, markExported } from '../lib/storage'
 import type { Block, ElementType, Run, Script } from '../lib/types'
 import { Modal, Toggle } from './Popover'
@@ -333,21 +334,26 @@ function ExportScriptModal({ script, download, onClose }: { script: Script; down
   const [sceneNumbers, setSceneNumbers] = useState(script.settings.sceneNumbers)
   const [clean, setClean] = useState(script.settings.exportClean)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const blocks = useMemo(() => jsonToBlocks(script.content), [script])
   const name = safeName(script.titlePage.title)
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
+    setError(null)
     try {
       await fn()
       onClose()
+    } catch (e) {
+      console.error('Export failed', e)
+      setError(pdfErrorMessage(e))
     } finally {
       setBusy(false)
     }
   }
   const pdf = () =>
     run(async () => {
-      const { buildPdf } = await import('../lib/pdf')
+      const { buildPdf } = await loadPdf()
       const colored = applyCastColors(blocks, { cast: script.cast, autoColor: script.settings.autoColor, autoColorInText: script.settings.autoColorInText })
       const blob = buildPdf(clean ? stripColors(colored) : colored, { titlePage: script.titlePage, includeTitlePage: includeTitle, sceneNumbers, clean })
       await download(`${name}.pdf`, blob)
@@ -374,6 +380,11 @@ function ExportScriptModal({ script, download, onClose }: { script: Script; down
           Fountain
         </button>
       </div>
+      {error && (
+        <p role="alert" className="mt-3 text-[12px] leading-relaxed text-[var(--accent)]">
+          {error}
+        </p>
+      )}
     </Modal>
   )
 }
