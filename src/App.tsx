@@ -671,7 +671,7 @@ export default function App() {
   const restoreFromDrive = useCallback(
     (raw: string) => {
       const data = JSON.parse(raw) as { script?: Script }
-      if (!data.script) throw new Error('That file is not a Screenwriter backup.')
+      if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
       const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, updatedAt: Date.now() })
       s.titlePage = { ...s.titlePage, title: `${s.titlePage.title || 'Untitled'} (from Drive)` }
       saveScript(s)

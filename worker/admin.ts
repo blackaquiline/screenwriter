@@ -46,7 +46,8 @@ export function adminPage(v: AdminView): string {
     .join('')
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Accounts · Screenwriter</title>
+<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>Accounts · WP Screenwriter</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#eef0f3,#121316);--card:light-dark(#fff,#1a1b1f);--ink:light-dark(#1d1f23,#e6e7ea);--muted:light-dark(#6b7079,#9b9fa8);--line:light-dark(#e3e5e8,#2b2d33);--accent:light-dark(#3e63dd,#7c98ff);--red:#e5484d;--green:#2f9e64}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -67,7 +68,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font
 code{font:14px "Courier Prime","Courier New",monospace;background:color-mix(in srgb,var(--ink) 8%,transparent);padding:2px 6px;border-radius:5px}
 .empty{color:var(--muted);padding:12px 0 0}
 </style></head><body>
-<header><span class="logo">SCREENWRITER</span><span class="muted">Accounts</span>
+<header><span class="logo">WP SCREENWRITER</span><span class="muted">Accounts</span>
 <nav><a href="/">Back to my scripts</a><a href="/logout">Sign out</a></nav></header>
 <main>
 <h1>Accounts</h1>
