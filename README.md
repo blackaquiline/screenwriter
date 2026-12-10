@@ -20,6 +20,14 @@ To serve the app at a subdomain whose DNS stays with another host (for example `
 - Secrets (Settings > Variables and Secrets): `AUTH_USER`, `AUTH_PASSWORD`
 - Custom domain: add the subdomain in the Pages project, then add the CNAME record it shows at your DNS host
 
+### Previews before going live
+
+Cloudflare Pages builds every branch, so changes can be checked before they reach the live site.
+
+- **Dev link:** https://dev.screenwriter-webapp.pages.dev always shows the `dev` branch. Merge pull requests into `dev` to try them together, then open one pull request from `dev` to `main` to put them live.
+- **Per pull request:** each pull request gets its own preview link, posted on the pull request by the Cloudflare Pages bot (Preview URL and Branch Preview URL).
+- **Login and data on previews:** previews use the Pages *Preview* environment, which has its own settings. In the Pages project, open Settings, switch the environment to Preview, and add the same secrets (`AUTH_USER`, `AUTH_PASSWORD`) and bindings (KV `USERS`, D1 `CLOUD`) as Production. Bind a separate KV namespace and D1 database (for example `screenwriter-preview-users` and `screenwriter-preview-cloud`) so testing never touches real accounts or scripts. The tables are created on first use. Without the secrets, preview links show "Login is not set up yet".
+
 ## Accounts
 
 - The admin account is set by the Cloudflare secrets `AUTH_USER` and `AUTH_PASSWORD`.
