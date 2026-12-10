@@ -28,6 +28,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "diff": "^9.0.0",
+    "emojilib": "^4.0.3",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.88.0",
     "nspell": "^2.1.5",
