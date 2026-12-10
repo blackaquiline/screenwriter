@@ -70,6 +70,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     [`${MOD} + Shift + F`, 'Toggle focus mode (Esc leaves it)'],
     [`${MOD} + ${isMac ? 'Option' : 'Alt'} + M`, 'Comment on the selected text'],
     ['Right-click a word', 'Synonyms, element, alts, formatting, read aloud, beat, comment, scene numbers'],
+    ['Thesaurus tab', 'Click a word in the script for every WordHippo synonym. Click a synonym to use it'],
     ['Shift + right-click', "The browser's own menu, with spelling suggestions"],
   ]
   return (
