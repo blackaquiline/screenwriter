@@ -26,7 +26,8 @@ Cloudflare Pages builds every branch, so changes can be checked before they reac
 
 - **Dev link:** https://dev.screenwriter-webapp.pages.dev always shows the `dev` branch. Merge pull requests into `dev` to try them together, then open one pull request from `dev` to `main` to put them live.
 - **Per pull request:** each pull request gets its own preview link, posted on the pull request by the Cloudflare Pages bot (Preview URL and Branch Preview URL).
-- **Login and data on previews:** previews use the Pages *Preview* environment, which has its own settings. In the Pages project, open Settings, switch the environment to Preview, and add the same secrets (`AUTH_USER`, `AUTH_PASSWORD`) and bindings (KV `USERS`, D1 `CLOUD`) as Production. Bind a separate KV namespace and D1 database (for example `screenwriter-preview-users` and `screenwriter-preview-cloud`) so testing never touches real accounts or scripts. The tables are created on first use. Without the secrets, preview links show "Login is not set up yet".
+- **Login on previews:** previews use the Pages *Preview* environment, which has no secrets by default. Preview builds (any branch except `main`) then fall back to a made-up test login, `preview` / `draft-scene-42`, shown on the preview login page. It isn't secret and gives no access to the live site, which is built from `main` and uses its own secrets.
+- **Data on previews:** with no `USERS` or `CLOUD` bindings in the Preview environment, previews keep scripts in the browser only (no cloud save, no extra accounts). To test those too, bind a separate KV namespace and D1 database in Settings > Bindings with the environment set to Preview, so testing never touches real accounts or scripts.
 
 ## Accounts
 

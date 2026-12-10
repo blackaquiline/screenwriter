@@ -65,6 +65,25 @@ async function safeEqual(a: string, b: string): Promise<boolean> {
   return diff === 0
 }
 
+/**
+ * Set at build time by scripts/build-pages-worker.mjs to the branch Cloudflare Pages is building.
+ * Undefined in other builds (wrangler deploy, local dev).
+ */
+declare const __PAGES_BRANCH__: string | undefined
+const PAGES_BRANCH = typeof __PAGES_BRANCH__ === 'string' ? __PAGES_BRANCH__ : ''
+/**
+ * Preview builds (any Pages branch except main) get a made-up test login when the Preview
+ * environment has no AUTH_USER/AUTH_PASSWORD secrets. These are not secret: they are shown on the
+ * preview login page. Previews have no USERS or CLOUD bindings by default, so they hold no real data.
+ * Production never uses this: it is built from main and has its own secrets.
+ */
+const PREVIEW_LOGIN = PAGES_BRANCH && PAGES_BRANCH !== 'main' ? { user: 'preview', password: 'draft-scene-42' } : null
+
+function withPreviewLogin(env: Env): Env {
+  if ((env.AUTH_USER && env.AUTH_PASSWORD) || !PREVIEW_LOGIN) return env
+  return { ...env, AUTH_USER: PREVIEW_LOGIN.user, AUTH_PASSWORD: PREVIEW_LOGIN.password }
+}
+
 const secretOf = (env: Env) => `${env.AUTH_USER}\u0000${env.AUTH_PASSWORD}`
 
 /** Cookie value "<name>.<exp>.<ver>.<sig>". ver is "admin" for the admin, or the account's current ver. */
@@ -140,13 +159,16 @@ ${error ? `<div class="err">${error}</div>` : ''}
 <label for="u">Username</label><input id="u" name="username" autocomplete="username" autofocus required>
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
 <button type="submit">Sign in</button>
-<div class="note">For a free account, contact the admin.</div>
+<div class="note">For a free account, contact the admin.</div>${
+  PREVIEW_LOGIN ? `<div class="note">Preview site (${esc(PAGES_BRANCH)}). Test login: <b>${PREVIEW_LOGIN.user}</b> / <b>${PREVIEW_LOGIN.password}</b></div>` : ''
+}
 <a class="alt" href="/">← Back</a>
 </form></body></html>`
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, rawEnv: Env): Promise<Response> {
+    const env = withPreviewLogin(rawEnv)
     const url = new URL(request.url)
 
     if (!env.AUTH_USER || !env.AUTH_PASSWORD) {
