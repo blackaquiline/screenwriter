@@ -30,6 +30,7 @@ import {
   LogOut,
   Home,
   Users,
+  UserCog,
   Moon,
   PanelLeft,
   PanelRight,
@@ -1184,6 +1185,13 @@ export default function App() {
                         <a className="ui-menu-item" href="/admin">
                           <span className="flex items-center gap-2">
                             <Users size={14} /> Manage accounts
+                          </span>
+                        </a>
+                      )}
+                      {!FREE_MODE && ME && (
+                        <a className="ui-menu-item" href="/account">
+                          <span className="flex items-center gap-2">
+                            <UserCog size={14} /> Account settings
                           </span>
                         </a>
                       )}

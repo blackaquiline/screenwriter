@@ -18,16 +18,66 @@ export const FREE_MODE = typeof location !== 'undefined' && /^\/write\/?$/.test(
  * storage space, so two people sharing a browser never see each other's
  * scripts. The admin keeps the original "sw" space.
  */
-function readMe(): { name: string; admin: boolean } | null {
+function readMe(): { name: string; admin: boolean; former: string[] } | null {
   if (typeof document === 'undefined') return null
   const raw = document.cookie.split(';').map((c) => c.trim()).find((c) => c.startsWith('sw_me='))
   if (!raw) return null
-  const [name, role] = decodeURIComponent(raw.slice(6)).split(':')
-  return name ? { name, admin: role === 'a' } : null
+  const [name, role, former] = decodeURIComponent(raw.slice(6)).split(':')
+  return name ? { name, admin: role === 'a', former: former ? former.split('+').filter(Boolean) : [] } : null
 }
 export const ME = FREE_MODE ? null : readMe()
 export const IS_ADMIN = !!ME?.admin
 export const NS = FREE_MODE ? 'swfree' : ME && !ME.admin ? `swu~${ME.name}` : 'sw'
+
+/**
+ * After someone changes their username (at /account), move what this browser kept
+ * under their old names into the new name's space. Runs before anything reads it.
+ */
+function moveFormerSpaces() {
+  if (!ME || ME.admin || !ME.former.length || typeof localStorage === 'undefined') return
+  const parse = (v: string | null) => {
+    try {
+      return v ? JSON.parse(v) : null
+    } catch {
+      return null
+    }
+  }
+  for (const old of ME.former) {
+    if (old === ME.name) continue
+    const from = `swu~${old}:`
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k?.startsWith(from)) keys.push(k)
+    }
+    for (const k of keys) {
+      const rest = k.slice(from.length)
+      const to = `${NS}:${rest}`
+      const mine = localStorage.getItem(to)
+      const theirs = localStorage.getItem(k)
+      if (mine === null || theirs === null) {
+        if (theirs !== null) localStorage.setItem(to, theirs)
+      } else if (rest === 'index') {
+        // Both spaces have scripts: keep every script, newest entry wins.
+        const list = [...(parse(theirs) ?? []), ...(parse(mine) ?? [])] as { id: string; updatedAt: number }[]
+        const byId = new Map<string, { id: string; updatedAt: number }>()
+        for (const m of list) if (!byId.has(m.id) || byId.get(m.id)!.updatedAt < m.updatedAt) byId.set(m.id, m)
+        localStorage.setItem(to, JSON.stringify([...byId.values()]))
+      } else if (rest === 'cloud:dirty' || rest === 'cloud:deleted') {
+        localStorage.setItem(to, JSON.stringify([...new Set([...(parse(theirs) ?? []), ...(parse(mine) ?? [])])]))
+      } else if (rest === 'cloud:synced' || rest === 'dictionary') {
+        localStorage.setItem(to, JSON.stringify({ ...(parse(theirs) ?? {}), ...(parse(mine) ?? {}) }))
+      }
+      // Anything else (prefs, current script) keeps the new space's value.
+      localStorage.removeItem(k)
+    }
+  }
+}
+try {
+  moveFormerSpaces()
+} catch {
+  /* storage full or blocked: the old space stays as it was */
+}
 
 const INDEX_KEY = `${NS}:index`
 const CURRENT_KEY = `${NS}:current`

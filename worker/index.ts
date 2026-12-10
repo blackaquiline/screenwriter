@@ -11,17 +11,19 @@
  * Changing either one signs everybody out.
  *
  * Other accounts are created by the admin at /admin and stored in the USERS KV
- * namespace (see users.ts). They can write but can't open /admin.
+ * namespace (see users.ts). They can write but can't open /admin. They can
+ * change their own username and password at /account.
  *
  * Signed-in people can also keep their scripts on the site (cloud save, see
  * cloud.ts), stored in the CLOUD D1 database with per-person limits.
  */
+import { accountPage, type AccountView } from './account'
 import { adminPage, esc } from './admin'
-import { deleteUserScripts, handleCloud, usageByUser, type D1 } from './cloud'
-import { deleteUserDictionary, handleDictionary } from './dictionary'
+import { deleteUserScripts, handleCloud, renameUserScripts, usageByUser, type D1 } from './cloud'
+import { deleteUserDictionary, handleDictionary, renameUserDictionary } from './dictionary'
 import { handleThesaurus } from './thesaurus'
 import { handleWordHippo } from './wordhippo'
-import { USERNAME_RE, checkPassword, getUser, listUsers, setPassword, suggestPassword, type KV } from './users'
+import { USERNAME_RE, checkPassword, deleteUser, getUser, listUsers, nameUnavailable, renameUser, setPassword, suggestPassword, type KV, type UserRecord } from './users'
 
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> }
@@ -37,7 +39,11 @@ interface Session {
 }
 
 const COOKIE = 'sw_session'
-/** Readable by the app (not HttpOnly): "<name>:a" for the admin, "<name>:u" for others. Used only to keep each person's scripts apart in the browser. */
+/**
+ * Readable by the app (not HttpOnly): "<name>:a" for the admin, "<name>:u" for others, then
+ * ":<old>+<old>" if the account was renamed. Used only to keep each person's scripts apart in
+ * the browser, and to move them over after a rename.
+ */
 const ME_COOKIE = 'sw_me'
 const SESSION_DAYS = 30
 const ADMIN_VER = 'admin'
@@ -94,10 +100,11 @@ async function getSession(env: Env, cookieHeader: string | null): Promise<Sessio
   return rec && rec.ver === ver ? { name, admin: false } : null
 }
 
-function signInHeaders(sessionValue: string, s: Session): Headers {
-  const h = new Headers({ location: '/' })
+function signInHeaders(sessionValue: string, s: Session, former: string[] = [], location = '/'): Headers {
+  const h = new Headers({ location })
+  const me = `${s.name}:${s.admin ? 'a' : 'u'}${former.length ? `:${former.join('+')}` : ''}`
   h.append('set-cookie', `${COOKIE}=${sessionValue}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`)
-  h.append('set-cookie', `${ME_COOKIE}=${s.name}:${s.admin ? 'a' : 'u'}; Path=/; Max-Age=${SESSION_DAYS * 86400}; Secure; SameSite=Lax`)
+  h.append('set-cookie', `${ME_COOKIE}=${me}; Path=/; Max-Age=${SESSION_DAYS * 86400}; Secure; SameSite=Lax`)
   return h
 }
 
@@ -172,7 +179,7 @@ export default {
           rec.lastLogin = Date.now()
           await env.USERS!.put(`user:${rec.name}`, JSON.stringify(rec))
           const s = { name: rec.name, admin: false }
-          return new Response(null, { status: 303, headers: signInHeaders(await makeSession(env, s.name, rec.ver), s) })
+          return new Response(null, { status: 303, headers: signInHeaders(await makeSession(env, s.name, rec.ver), s, rec.formerNames) })
         }
         await slowDown()
         return html(loginPage('That username and password do not match.'), 401)
@@ -198,6 +205,11 @@ export default {
     if (url.pathname === '/api/thesaurus') return handleThesaurus(request)
     // Full WordHippo results for the Thesaurus tab (WordHippo has no API, see worker/wordhippo.ts).
     if (url.pathname === '/api/wordhippo') return handleWordHippo(request)
+
+    if (url.pathname === '/account' || url.pathname === '/account/') {
+      if (!session) return Response.redirect(new URL('/login', url).toString(), 303)
+      return handleAccount(request, env, session)
+    }
 
     if (url.pathname === '/admin' || url.pathname === '/admin/') {
       if (!session) return Response.redirect(new URL('/login', url).toString(), 303)
@@ -251,6 +263,7 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
     } else if (action === 'create') {
       if (name === env.AUTH_USER!.toLowerCase()) notice = { kind: 'err', html: 'That username is yours. Pick another one.' }
       else if (existing) notice = { kind: 'err', html: `There's already an account called <b>${esc(name)}</b>.` }
+      else if (await kv.get(`former:${name}`)) notice = { kind: 'err', html: `<b>${esc(name)}</b> is an old username of <b>${esc((await kv.get(`former:${name}`))!)}</b>. Pick another one.` }
       else if (password.length < 8) notice = { kind: 'err', html: 'Passwords need at least 8 characters.' }
       else {
         await setPassword(kv, name, password)
@@ -277,7 +290,7 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
       } else {
         // Scripts first, so a failure leaves the account in place and the admin can retry.
         if (env.CLOUD) await Promise.all([deleteUserScripts(env.CLOUD, name), deleteUserDictionary(env.CLOUD, name)])
-        await kv.delete(`user:${name}`)
+        await deleteUser(kv, existing)
         deleted = name
         notice = { kind: 'ok', html: `Deleted <b>${esc(name)}</b>${env.CLOUD ? ' and their cloud scripts' : ''}. They've been signed out.` }
       }
@@ -289,6 +302,69 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
   const users = kv ? (await listUsers(kv)).filter((u) => u.name !== deleted) : []
   const usage = env.CLOUD ? await usageByUser(env.CLOUD).catch(() => undefined) : undefined
   return html(adminPage({ admin: session.name, users, usage, suggested: suggestPassword(), notice, kvMissing: !kv, confirmDelete }), status)
+}
+
+const ACCOUNT_DONE: Record<string, string> = {
+  rename: 'Your username is changed. Use it the next time you sign in.',
+  password: 'Your password is changed. You stay signed in here; other computers and browsers need the new password.',
+}
+
+async function handleAccount(request: Request, env: Env, session: Session): Promise<Response> {
+  const kv = env.USERS
+  const url = new URL(request.url)
+  const view: AccountView = { name: session.name, admin: session.admin, kvMissing: !kv }
+  const done = url.searchParams.get('done') ?? ''
+  if (ACCOUNT_DONE[done]) {
+    view.notice = { kind: 'ok', html: ACCOUNT_DONE[done] }
+    view.form = done as AccountView['form']
+  }
+  if (request.method !== 'POST' || session.admin || !kv) return html(accountPage(view))
+
+  // Only accept forms posted from this site.
+  const origin = request.headers.get('origin')
+  if (origin && origin !== url.origin) return html('Forbidden', 403)
+  const form = await request.formData()
+  const action = String(form.get('action') ?? '')
+  const current = String(form.get('current') ?? '')
+  const fail = (form: AccountView['form'], msg: string, extra: Partial<AccountView> = {}) =>
+    html(accountPage({ ...view, ...extra, form, notice: { kind: 'err', html: msg } }), 400)
+
+  const rec = await getUser(kv, session.name)
+  if (!rec) return Response.redirect(new URL('/login', url).toString(), 303)
+  const signedIn = async (r: UserRecord, done: string) => {
+    const s = { name: r.name, admin: false }
+    return new Response(null, { status: 303, headers: signInHeaders(await makeSession(env, r.name, r.ver), s, r.formerNames, `/account?done=${done}`) })
+  }
+
+  if (action === 'rename') {
+    const name = String(form.get('username') ?? '').trim().toLowerCase()
+    if (!(await checkPassword(rec, current))) {
+      await slowDown()
+      return fail('rename', "That isn't your current password.", { typedName: name })
+    }
+    if (name === rec.name) return fail('rename', `You're already called <b>${esc(name)}</b>.`, { typedName: name })
+    // Taking back one of this account's own old names is fine.
+    const own = rec.formerNames?.includes(name) && (await kv.get(`former:${name}`)) === rec.name
+    const why = own && USERNAME_RE.test(name) ? null : await nameUnavailable(kv, name, env.AUTH_USER!)
+    if (why) return fail('rename', why, { typedName: name })
+    // Cloud scripts and dictionary first, so a failure leaves the account as it was.
+    if (env.CLOUD) await Promise.all([renameUserScripts(env.CLOUD, rec.name, name), renameUserDictionary(env.CLOUD, rec.name, name)])
+    return signedIn(await renameUser(kv, rec, name), 'rename')
+  }
+
+  if (action === 'password') {
+    const password = String(form.get('password') ?? '')
+    if (!(await checkPassword(rec, current))) {
+      await slowDown()
+      return fail('password', "That isn't your current password.")
+    }
+    if (password.length < 8) return fail('password', 'Passwords need at least 8 characters.')
+    if (password !== String(form.get('confirm') ?? '')) return fail('password', 'The two new passwords are different.')
+    // A new password gets a new "ver", which signs out every other session.
+    return signedIn(await setPassword(kv, rec.name, password, rec), 'password')
+  }
+
+  return fail('rename', 'Unknown action.')
 }
 
 function notAllowedPage(): string {

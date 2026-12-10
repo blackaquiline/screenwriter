@@ -24,6 +24,7 @@ To serve the app at a subdomain whose DNS stays with another host (for example `
 
 - The admin account is set by the Cloudflare secrets `AUTH_USER` and `AUTH_PASSWORD`.
 - The admin can create, reset and delete other accounts at `/admin` (Tools > Manage accounts). They are stored in the `USERS` KV namespace with PBKDF2 password hashes. Wrangler creates that namespace on the first deploy.
+- Anyone signed in to one of those accounts can change their own username and password at `/account` (Tools > Account settings). Both need their current password. A new username takes their cloud scripts, dictionary and browser scripts along, and their old username stays reserved so nobody else can take it. The admin's own sign-in stays in the Cloudflare secrets.
 - Other accounts can write but can't open `/admin`. Each person's scripts are kept in their own browser storage space.
 - The free version at `/write` needs no account.
 
