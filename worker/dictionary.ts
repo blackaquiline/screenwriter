@@ -83,3 +83,9 @@ export async function deleteUserDictionary(db: D1, user: string) {
   await ensureSchema(db)
   await db.prepare('DELETE FROM dictionaries WHERE user = ?').bind(user).run()
 }
+
+/** Move someone's dictionary to their new username. */
+export async function renameUserDictionary(db: D1, from: string, to: string) {
+  await ensureSchema(db)
+  await db.prepare('UPDATE dictionaries SET user = ? WHERE user = ?').bind(to, from).run()
+}

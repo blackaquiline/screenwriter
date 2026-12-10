@@ -6,6 +6,11 @@
  * Each account has a "ver" string that is baked into its session cookies.
  * Resetting the password or deleting the account changes or removes it, which
  * signs that person out everywhere.
+ *
+ * People can also change their own username and password at /account. A
+ * renamed account keeps its old names in "formerNames", and each old name is
+ * held by a "former:<name>" key so nobody else can take it (the app uses the
+ * old names to move scripts saved in the browser over to the new name).
  */
 
 export interface KV {
@@ -23,6 +28,8 @@ export interface UserRecord {
   ver: string
   createdAt: number
   lastLogin?: number
+  /** Names this account had before, newest last. */
+  formerNames?: string[]
 }
 
 const enc = new TextEncoder()
@@ -66,9 +73,49 @@ export async function setPassword(kv: KV, name: string, password: string, existi
     ver: randomB64(6).replace(/[^A-Za-z0-9]/g, 'x'),
     createdAt: existing?.createdAt ?? Date.now(),
     lastLogin: existing?.lastLogin,
+    formerNames: existing?.formerNames,
   }
   await kv.put(`user:${name}`, JSON.stringify(rec))
   return rec
+}
+
+/** Why a name can't be used for an account, or null if it's free. */
+export async function nameUnavailable(kv: KV, name: string, adminName: string): Promise<string | null> {
+  if (!USERNAME_RE.test(name)) return 'Usernames are 2 to 32 characters: lowercase letters, numbers, dot, dash or underscore.'
+  if (name === adminName.toLowerCase()) return 'That username is taken. Pick another one.'
+  if (await kv.get(`user:${name}`)) return 'That username is taken. Pick another one.'
+  if (await kv.get(`former:${name}`)) return 'That username was used by another account before. Pick another one.'
+  return null
+}
+
+const MAX_FORMER = 5
+
+/**
+ * Give an account a new name. The caller checks the new name is free first.
+ * Writes the new record before removing the old one, so a failure part way
+ * never loses the account.
+ */
+export async function renameUser(kv: KV, rec: UserRecord, newName: string): Promise<UserRecord> {
+  const oldName = rec.name
+  const former = [...(rec.formerNames ?? []).filter((n) => n !== newName), oldName]
+  // Keep the last few names; free up the oldest ones.
+  const dropped = former.length > MAX_FORMER ? former.splice(0, former.length - MAX_FORMER) : []
+  const next: UserRecord = { ...rec, name: newName, formerNames: former }
+  await kv.put(`user:${newName}`, JSON.stringify(next))
+  await kv.put(`former:${oldName}`, newName)
+  await Promise.all([
+    kv.delete(`user:${oldName}`),
+    kv.delete(`former:${newName}`), // renaming back to an old name
+    ...dropped.map((n) => kv.delete(`former:${n}`)),
+    // Old names of this account now point at the new name.
+    ...former.filter((n) => n !== oldName).map((n) => kv.put(`former:${n}`, newName)),
+  ])
+  return next
+}
+
+/** Remove an account and free up its old names. */
+export async function deleteUser(kv: KV, rec: UserRecord) {
+  await Promise.all([kv.delete(`user:${rec.name}`), ...(rec.formerNames ?? []).map((n) => kv.delete(`former:${n}`))])
 }
 
 export async function checkPassword(rec: UserRecord, password: string): Promise<boolean> {

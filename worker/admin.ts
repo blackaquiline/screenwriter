@@ -29,7 +29,7 @@ export function adminPage(v: AdminView): string {
   const rows = v.users
     .map(
       (u) => `<tr>
-  <td><b>${esc(u.name)}</b></td>
+  <td><b>${esc(u.name)}</b>${u.formerNames?.length ? `<div class="muted" style="font-size:12px">was ${u.formerNames.map(esc).join(', ')}</div>` : ''}</td>
   <td data-l="Created">${when(u.createdAt)}</td>
   <td data-l="Last sign-in">${when(u.lastLogin)}</td>
   <td data-l="Cloud saves">${cloud(u.name)}</td>

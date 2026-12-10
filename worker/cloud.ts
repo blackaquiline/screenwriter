@@ -85,6 +85,15 @@ export async function deleteUserScripts(db: D1, user: string) {
   await db.batch([db.prepare('DELETE FROM scripts WHERE user = ?').bind(user), db.prepare('DELETE FROM usage WHERE user = ?').bind(user)])
 }
 
+/** Move someone's cloud scripts and save counts to their new username. */
+export async function renameUserScripts(db: D1, from: string, to: string) {
+  await ensureSchema(db)
+  await db.batch([
+    db.prepare('UPDATE scripts SET user = ? WHERE user = ?').bind(to, from),
+    db.prepare('UPDATE usage SET user = ? WHERE user = ?').bind(to, from),
+  ])
+}
+
 /** Handles /api/cloud/... for a signed-in person. */
 export async function handleCloud(request: Request, db: D1 | undefined, user: string, admin: boolean): Promise<Response> {
   if (!db) return json({ error: 'Cloud save is not set up on this site yet.' }, 503)
