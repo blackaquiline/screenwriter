@@ -4,17 +4,7 @@ import type { CastEntry } from '../lib/docModel'
 import { HIGHLIGHT_COLORS, TEXT_COLORS, type CastColor, type ScriptSettings } from '../lib/types'
 import { Popover, Toggle } from './Popover'
 import { RenameField } from './RenameField'
-
-/** A starter set; any emoji can be typed or pasted into the field below it. */
-const EMOJI = ['😀', '😎', '🤓', '😈', '👻', '🤖', '👽', '🦊', '🐺', '🐱', '🦁', '🐍', '🦉', '🌹', '🔥', '⭐', '💎', '❤️', '💀', '🎭', '🕵️', '👮', '👩‍⚕️', '👨‍🍳', '🧙', '👑', '🎸', '🔪', '💼', '🚀']
-
-/** The first emoji (one user-perceived character) in a string, or undefined. */
-function firstEmoji(s: string): string | undefined {
-  const t = s.trim()
-  if (!t) return undefined
-  const seg = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? [...new Intl.Segmenter().segment(t)][0]?.segment : [...t][0]
-  return seg && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(seg) ? seg : undefined
-}
+import { CustomColor, EmojiSearch } from './CastPickers'
 
 /**
  * Applies the user's custom order: names they placed come first in that order,
@@ -55,7 +45,6 @@ export function CastPanel({
   const [drag, setDrag] = useState<number | null>(null)
   const [over, setOver] = useState<number | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
-  const [emojiText, setEmojiText] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const shown = orderCast(cast, sort, order)
 
@@ -251,6 +240,12 @@ export function CastPanel({
                             ⨯
                           </button>
                         </div>
+                        <CustomColor
+                          label="text color"
+                          value={col.color}
+                          presets={TEXT_COLORS.map((t) => t.value)}
+                          onChange={(v) => onColor(c.name, { ...col, color: v })}
+                        />
                       </div>
                       <div>
                         <div className="mb-1.5 text-[11px] font-semibold text-[var(--muted)] uppercase">Highlight</div>
@@ -272,39 +267,15 @@ export function CastPanel({
                             ⨯
                           </button>
                         </div>
-                      </div>
-                      <div>
-                        <div className="mb-1.5 text-[11px] font-semibold text-[var(--muted)] uppercase">Emoji</div>
-                        <div className="grid grid-cols-8 gap-0.5">
-                          {EMOJI.map((em) => (
-                            <button
-                              key={em}
-                              className={`flex h-[26px] items-center justify-center rounded-md text-[15px] hover:bg-[var(--hover)] ${col.emoji === em ? 'bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]' : ''}`}
-                              title={em}
-                              onClick={() => onColor(c.name, { ...col, emoji: col.emoji === em ? undefined : em })}
-                            >
-                              {em}
-                            </button>
-                          ))}
-                          <button
-                            className="flex h-[26px] items-center justify-center rounded-md text-[10px] text-[var(--muted)] hover:bg-[var(--hover)]"
-                            title="No emoji"
-                            onClick={() => onColor(c.name, { ...col, emoji: undefined })}
-                          >
-                            ⨯
-                          </button>
-                        </div>
-                        <input
-                          className="ui-input mt-2 !h-7 !text-[12.5px]"
-                          placeholder="Or type or paste any emoji"
-                          value={emojiText}
-                          onChange={(e) => {
-                            const em = firstEmoji(e.target.value)
-                            setEmojiText(em ? '' : e.target.value)
-                            if (em) onColor(c.name, { ...col, emoji: em })
-                          }}
+                        <CustomColor
+                          square
+                          label="highlight"
+                          value={col.bg}
+                          presets={HIGHLIGHT_COLORS.map((t) => t.value)}
+                          onChange={(v) => onColor(c.name, { ...col, bg: v })}
                         />
                       </div>
+                      <EmojiSearch current={col.emoji} onPick={(em) => onColor(c.name, { ...col, emoji: em })} />
                     </div>
                   )}
                 </Popover>
