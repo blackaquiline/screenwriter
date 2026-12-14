@@ -7,12 +7,15 @@ export function Popover({
   align = 'left',
   className = '',
   title,
+  up = false,
 }: {
   trigger: (open: boolean) => ReactNode
   children: (close: () => void) => ReactNode
   align?: 'left' | 'right'
   className?: string
   title?: string
+  /** Open above the trigger instead of below it (for the status bar). */
+  up?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -35,7 +38,7 @@ export function Popover({
         {trigger(open)}
       </button>
       {open && (
-        <div className={`ui-menu absolute z-50 mt-1 ${align === 'right' ? 'right-0' : 'left-0'} ${className}`}>{children(() => setOpen(false))}</div>
+        <div className={`ui-menu absolute z-50 ${up ? 'bottom-full mb-1' : 'mt-1'} ${align === 'right' ? 'right-0' : 'left-0'} ${className}`}>{children(() => setOpen(false))}</div>
       )}
     </div>
   )

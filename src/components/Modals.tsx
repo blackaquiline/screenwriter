@@ -70,6 +70,8 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     [isMac ? '⌘ + Shift + H' : 'Ctrl + H', 'Find and replace. Replace all is one step, so one undo brings everything back'],
     ['Enter / Shift + Enter', 'In the find box: next / previous match (also F3 or ' + MOD + ' + G)'],
     [`${MOD} + Shift + F`, 'Toggle focus mode (Esc leaves it)'],
+    [`${MOD} + + / -`, 'Zoom the page in / out (50% to 200%). The zoom menu in the status bar also has Fit to width'],
+    [`${MOD} + 0`, 'Reset the page zoom to 100%'],
     [`${MOD} + ${isMac ? 'Option' : 'Alt'} + M`, 'Comment on the selected text'],
     ['Right-click a word', 'Synonyms, element, alts, formatting, read aloud, beat, comment, scene numbers'],
     ['Thesaurus tab', 'Click a word in the script for every WordHippo synonym. Click a synonym to use it'],

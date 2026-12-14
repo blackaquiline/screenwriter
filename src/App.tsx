@@ -42,7 +42,7 @@ import {
   Search,
   SpellCheck,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BeatBoard, orderByActs, syncCardsToScript, type BoardScene } from './components/BeatBoard'
 import { BreakdownModal, breakdownCsv, buildBreakdown } from './components/BreakdownModal'
 import { CastPanel } from './components/CastPanel'
@@ -61,6 +61,7 @@ import { ThesaurusPanel } from './components/ThesaurusPanel'
 import { spell } from './spell/engine'
 import { SpellCheck as SpellCheckExtension } from './spell/plugin'
 import { ExportModal, HelpModal, isMac, MOD } from './components/Modals'
+import { stepZoom, ZoomControl, ZOOM_MAX, ZOOM_MIN } from './components/ZoomControl'
 import { CoverDesigner } from './components/CoverDesigner'
 import { coverFor } from './lib/cover'
 import { Popover } from './components/Popover'
@@ -197,6 +198,35 @@ export default function App() {
   const pasteToastRef = useRef<((n: number) => void) | null>(null)
   const stashDropRef = useRef<((id: string, pos: number) => void) | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+
+  /* Page zoom. Only the script page scales; the app UI and PDF export are untouched. */
+  const [pageAreaWidth, setPageAreaWidth] = useState(0)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const measure = () => el.clientWidth && setPageAreaWidth(el.clientWidth)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const commentsShown = !focusMode && (script.comments ?? []).some((t) => showResolved || !t.resolved)
+  // Paper is 8.5in (816px); the page area has 24px padding each side, plus the comments column when it shows.
+  const fitZoom = pageAreaWidth ? Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, (pageAreaWidth - 48 - (commentsShown ? 264 + 16 : 0)) / 816)) * 100) / 100 : 1
+  const zoom = prefs.zoom === 'fit' ? fitZoom : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(prefs.zoom) || 1))
+  const setZoom = useCallback((z: number | 'fit') => setPrefs((p) => ({ ...p, zoom: z })), [])
+  // Keep the same spot of the script in view when the zoom changes.
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+  const lastZoom = useRef(zoom)
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    const prev = lastZoom.current
+    lastZoom.current = zoom
+    if (!el || prev === zoom) return
+    const mid = el.scrollTop + el.clientHeight / 2
+    el.scrollTop = Math.max(0, mid * (zoom / prev) - el.clientHeight / 2)
+  }, [zoom])
 
   // Keep the editor's decoration plugins in sync with the script's settings.
   bridge.cast = script.cast
@@ -877,6 +907,11 @@ export default function App() {
       if (mod && e.shiftKey && k === 'f') {
         e.preventDefault()
         setFocusMode((f) => !f)
+      } else if (mod && !e.altKey && !modal && ['Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract', 'Digit0', 'Numpad0'].includes(e.code)) {
+        // Zoom the page, not the browser.
+        e.preventDefault()
+        if (e.code === 'Digit0' || e.code === 'Numpad0') setZoom(1)
+        else setZoom(stepZoom(zoomRef.current, e.code === 'Minus' || e.code === 'NumpadSubtract' ? -1 : 1))
       } else if (mod && !e.shiftKey && !e.altKey && k === 'f' && !modal) {
         e.preventDefault()
         openFind(false)
@@ -901,7 +936,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [focusMode, modal, find, editor, openFind, addComment, openSpelling])
+  }, [focusMode, modal, find, editor, openFind, addComment, openSpelling, setZoom])
 
   const themeIcon = prefs.theme === 'dark' ? <Moon size={16} /> : prefs.theme === 'sepia' ? <Coffee size={16} /> : <Sun size={16} />
   const showLeft = prefs.leftOpen && !focusMode
@@ -1306,7 +1341,7 @@ export default function App() {
             </div>
           )}
           <div className={`flex gap-4 px-6 py-10 ${hideTags ? 'hide-tags' : ''}`} style={{ justifyContent: 'safe center' }}>
-            <div className={`paper ${script.settings.boldSceneHeadings ? 'bold-scenes' : ''}`} ref={paperRef} onMouseDown={(e) => {
+            <div className={`paper ${script.settings.boldSceneHeadings ? 'bold-scenes' : ''}`} ref={paperRef} style={zoom === 1 ? undefined : { zoom }} onMouseDown={(e) => {
               // Clicking the page margin focuses the editor.
               if (e.target === e.currentTarget) {
                 e.preventDefault()
@@ -1407,6 +1442,7 @@ export default function App() {
         <span>{words.toLocaleString()} words</span>
         <span className="flex-1" />
         <span>{ELEMENT_LABELS[element]}</span>
+        <ZoomControl zoom={prefs.zoom} effective={zoom} onChange={setZoom} />
         <span>{saved ? 'Saved on this device' : 'Saving…'}</span>
         {focusMode && (
           <button className="ui-btn !h-6" onClick={() => setFocusMode(false)}>

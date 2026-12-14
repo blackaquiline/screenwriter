@@ -238,12 +238,14 @@ export interface Prefs {
   rightTab: 'cast' | 'stash' | 'notes' | 'thesaurus'
   view: 'script' | 'split' | 'board'
   dailyGoal: number
+  /** Page zoom in the editor: a scale (1 = 100%) or 'fit' to fill the editor's width. */
+  zoom: number | 'fit'
 }
 
 const PREFS_KEY = `${NS}:prefs`
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { theme: 'light', leftOpen: true, rightOpen: true, rightTab: 'cast', view: 'script', dailyGoal: 3 }
+  const d: Prefs = { theme: 'light', leftOpen: true, rightOpen: true, rightTab: 'cast', view: 'script', dailyGoal: 3, zoom: 1 }
   try {
     return { ...d, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') }
   } catch {
