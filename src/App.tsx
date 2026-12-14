@@ -73,6 +73,7 @@ import { bridge, REFRESH_META } from './editor/bridge'
 import { layoutKey } from './editor/decorations'
 import { ScreenplayLayout } from './editor/decorations'
 import { currentElement, ScreenplayBlock, ScreenplayKeymap } from './editor/ScreenplayBlock'
+import { DUAL_LABEL, DUAL_SHORTCUT, inDualDialogue, toggleDualDialogue } from './editor/dual'
 import { suggestionPlugin } from './editor/suggestions'
 import { gotoMatch, ScreenplaySearch } from './editor/search'
 import { blockBoundary, cutRange, insertBlocks, previewText, reorderScenes, sceneRanges } from './editor/sceneOps'
@@ -520,6 +521,8 @@ export default function App() {
   }, [editor])
   const writtenToday = baseline === null ? 0 : Math.max(0, (totalLines - baseline) / PAGE.linesPerPage)
   const element: ElementType = editor && !editor.isDestroyed ? currentElement(editor) : 'action'
+  const dualHere = !!editor && !editor.isDestroyed && inDualDialogue(editor)
+  const elementLabel = dualHere ? DUAL_LABEL : ELEMENT_LABELS[element]
   const currentPage = pagination?.blockPages[cursorBlock] ?? 1
 
   /* ---------- Actions ---------- */
@@ -1138,28 +1141,46 @@ export default function App() {
             title="Element type"
             trigger={() => (
               <span className="ui-btn w-40 justify-between border border-[var(--border)]">
-                {ELEMENT_LABELS[element]}
+                {elementLabel}
                 <ChevronDown size={14} className="text-[var(--muted)]" />
               </span>
             )}
           >
-            {(close) =>
-              ELEMENT_ORDER.map((t, i) => (
+            {(close) => (
+              <>
+                {ELEMENT_ORDER.map((t, i) => (
+                  <button
+                    key={t}
+                    className={`ui-menu-item ${t === element && !dualHere ? 'selected' : ''}`}
+                    onClick={() => {
+                      editor?.chain().focus().setElement(t).run()
+                      close()
+                    }}
+                  >
+                    {ELEMENT_LABELS[t]}
+                    <span className="kbd">
+                      {MOD}+{i + 1}
+                    </span>
+                  </button>
+                ))}
                 <button
-                  key={t}
-                  className={`ui-menu-item ${t === element ? 'selected' : ''}`}
+                  className={`ui-menu-item ${dualHere ? 'selected' : ''}`}
+                  title={dualHere ? 'Turn back into two speeches, one after the other' : 'Two characters speaking at the same time, side by side'}
                   onClick={() => {
-                    editor?.chain().focus().setElement(t).run()
+                    if (editor) {
+                      editor.commands.focus()
+                      toggleDualDialogue(editor)
+                    }
                     close()
                   }}
                 >
-                  {ELEMENT_LABELS[t]}
+                  {DUAL_LABEL}
                   <span className="kbd">
-                    {MOD}+{i + 1}
+                    {MOD}+{DUAL_SHORTCUT}
                   </span>
                 </button>
-              ))
-            }
+              </>
+            )}
           </Popover>
 
           <div className="flex-1" />
@@ -1441,7 +1462,7 @@ export default function App() {
         <span>{scenes.length} scenes</span>
         <span>{words.toLocaleString()} words</span>
         <span className="flex-1" />
-        <span>{ELEMENT_LABELS[element]}</span>
+        <span>{elementLabel}</span>
         <ZoomControl zoom={prefs.zoom} effective={zoom} onChange={setZoom} />
         <span>{saved ? 'Saved on this device' : 'Saving…'}</span>
         {focusMode && (

@@ -3,6 +3,7 @@ import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import type { ElementType } from '../lib/types'
 import { ELEMENT_ORDER } from '../lib/types'
 import { uppercaseAtCursor } from './words'
+import { DUAL_SHORTCUT, dualEnter, toggleDualDialogue } from './dual'
 import { acceptSuggestion, moveSuggestion, dismissSuggestion, suggestionKey } from './suggestions'
 
 /** Enter at the end of a block creates this element next. */
@@ -178,6 +179,7 @@ export const ScreenplayKeymap = Extension.create({
         const editor = ed()
         const s = sug()
         if (s?.active && s.items.length) return acceptSuggestion(editor.view)
+        if (dualEnter(editor)) return true
         const { state, view } = editor
         const { $from, empty } = state.selection
         if (!empty) return false
@@ -236,6 +238,8 @@ export const ScreenplayKeymap = Extension.create({
       shortcuts[`Mod-${i + 1}`] = () => setElement(ed(), type)
       shortcuts[`Alt-${i + 1}`] = () => setElement(ed(), type)
     })
+    shortcuts[`Mod-${DUAL_SHORTCUT}`] = () => toggleDualDialogue(ed())
+    shortcuts[`Alt-${DUAL_SHORTCUT}`] = () => toggleDualDialogue(ed())
     return shortcuts
   },
 

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ELEMENT_LABELS, ELEMENT_ORDER, type ScriptSettings } from '../lib/types'
+import { DUAL_LABEL, DUAL_SHORTCUT } from '../editor/dual'
 import { Modal, Toggle } from './Popover'
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
@@ -88,6 +89,12 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
             </span>
           </div>
         ))}
+        <div className="flex items-center justify-between text-[13px]">
+          <span>{DUAL_LABEL}</span>
+          <span className="kbd">
+            {MOD}+{DUAL_SHORTCUT} or Alt+{DUAL_SHORTCUT}
+          </span>
+        </div>
       </div>
       <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
         {rows.map(([k, v]) => (

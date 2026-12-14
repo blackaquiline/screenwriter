@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { altPreview, altsOf, clearAlts, saveAlt, swapAlt } from '../editor/alts'
-import { dualActionAt, setDual } from '../editor/dual'
+import { DUAL_LABEL, DUAL_SHORTCUT, dualPairAt, toggleDualDialogue } from '../editor/dual'
 import { characterName } from '../lib/layout'
 import { ELEMENT_LABELS, ELEMENT_ORDER, type ElementType } from '../lib/types'
 import { MOD, isMac } from './Modals'
@@ -301,7 +301,7 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
   const allWords = [...synonyms, ...related]
   const quick = allWords.slice(0, 5)
   const canSpeak = typeof speechSynthesis !== 'undefined'
-  const dual = dualActionAt(editor, t.blockIndex)
+  const dual = !!dualPairAt(editor.state, t.blockIndex)
 
   const replaceWord = (w: string) =>
     run(() => {
@@ -380,14 +380,31 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
           </>
         )
       case 'element':
-        return ELEMENT_ORDER.map((type, i) => (
-          item({ id: String(type), label: ELEMENT_LABELS[type], checked: type === t.type, hint: `${MOD}${isMac ? '' : '+'}${i + 1}`, onClick: () =>
-              run(() => {
-                editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, t.blockPos + 1)))
-                editor.commands.setElement(type)
-              })
-             })
-        ))
+        return (
+          <>
+            {ELEMENT_ORDER.map((type, i) => (
+              item({ id: String(type), label: ELEMENT_LABELS[type], checked: type === t.type && !dual, hint: `${MOD}${isMac ? '' : '+'}${i + 1}`, onClick: () =>
+                  run(() => {
+                    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, t.blockPos + 1)))
+                    editor.commands.setElement(type)
+                  })
+                 })
+            ))}
+            {item({
+              id: 'dual',
+              icon: <Columns2 size={14} />,
+              label: DUAL_LABEL,
+              checked: dual,
+              hint: `${MOD}${isMac ? '' : '+'}${DUAL_SHORTCUT}`,
+              title: dual ? 'Turn back into two speeches, one after the other' : 'Two characters speaking at the same time, side by side',
+              onClick: () =>
+                run(() => {
+                  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, t.blockPos + 1)))
+                  toggleDualDialogue(editor)
+                }),
+            })}
+          </>
+        )
       case 'alts':
         return (
           <>
@@ -501,21 +518,6 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
         {subRow({ id: 'element', icon: <Shapes size={14} />, label: 'Change element' })}
         {subRow({ id: 'alts', icon: <GitBranch size={14} />, label: alts.length ? `Alts (${alts.length})` : 'Alts' })}
         {subRow({ id: 'format', icon: <Type size={14} />, label: 'Formatting' })}
-        {dual &&
-          item({
-            id: 'dual',
-            icon: <Columns2 size={14} />,
-            label: dual.kind === 'remove' ? 'Remove dual dialogue' : 'Make dual dialogue',
-            disabled: dual.kind === 'none',
-            title:
-              dual.kind === 'remove'
-                ? `Puts ${dual.names[0]} and ${dual.names[1]} back one after the other`
-                : dual.kind === 'make'
-                  ? `Puts ${dual.names[0]} and ${dual.names[1]} side by side, speaking at the same time`
-                  : dual.reason,
-            onClick: () => run(() => dual.kind !== 'none' && setDual(editor, dual)),
-          })}
-        {dual?.kind === 'none' && <div className="px-2.5 pb-1.5 pl-[34px] text-[12px] leading-snug text-[var(--muted)]">{dual.reason}</div>}
         {divider}
         {item({
           id: 'read',
