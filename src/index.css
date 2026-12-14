@@ -709,6 +709,21 @@ body {
 }
 .cover-guide-v { left: 50%; top: 0; bottom: 0; width: 1px; }
 .cover-guide-h { top: 50%; left: 0; right: 0; height: 1px; }
+/* Automatic (CONT'D) after a cue. A decoration, not text: grayed and not selectable. */
+.auto-contd {
+  color: var(--paper-text);
+  opacity: 0.45;
+  user-select: none;
+  font-weight: normal;
+  font-style: normal;
+  text-decoration: none;
+  background: none;
+}
+@media print {
+  .auto-contd {
+    opacity: 1;
+  }
+}
 /* Character emoji beside cues. Zero width so the page layout never moves. */
 .cast-emoji {
   position: relative;

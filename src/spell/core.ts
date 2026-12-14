@@ -25,16 +25,38 @@ export class Speller {
   private extra = new Set<string>()
   private dict: Dictionary
 
-  /** extra: more words for the dictionary (SCOWL's rarer words), one per line. */
-  constructor(dict: Dictionary, freq: string[], extra: string[] = []) {
+  /**
+   * extra: more words for the dictionary (SCOWL's rarer words), one per line.
+   * vocab: the lines of en-vocab.txt (brands, slang, jargon), "word" or "word/model" separated by spaces.
+   */
+  constructor(dict: Dictionary, freq: string[], extra: string[] = [], vocab: string[] = []) {
     this.dict = dict
     for (const w of extra) if (w) dict.add(w)
-    for (const e of EXTRA_WORDS) {
-      const [w, model] = e.split('/')
-      if (model && dict.correct(model)) dict.add(w, model)
+    for (const e of EXTRA_WORDS) this.addWord(e)
+    for (const line of vocab) if (!line.startsWith('#')) for (const e of line.split(/\s+/)) if (e) this.addWord(e)
+    freq.forEach((w, i) => this.rank.has(w) || this.rank.set(w, i))
+  }
+
+  /**
+   * Add "word" or "word/model". A lowercase word is accepted in any case (glock, Glock, GLOCK);
+   * a mixed-case one (iPhone) as written and in lowercase; an all-caps one (FBI) only in capitals.
+   * A lowercase word whose capitalized form is in the dictionary (frisbee, Frisbee) takes that
+   * form's endings (frisbees).
+   */
+  private addWord(entry: string) {
+    const [word, given] = entry.split('/')
+    if (!word) return
+    const dict = this.dict
+    const add = (w: string) => {
+      const cap = w[0].toUpperCase() + w.slice(1)
+      let model = given && dict.correct(given) ? given : undefined
+      if (!model && w === w.toLowerCase() && cap !== w && !dict.correct(w) && dict.correct(cap)) model = cap
+      if (model) dict.add(w, model)
       else dict.add(w)
     }
-    freq.forEach((w, i) => this.rank.has(w) || this.rank.set(w, i))
+    add(word)
+    const lower = word.toLowerCase()
+    if (lower !== word && word !== word.toUpperCase()) add(lower)
   }
 
   /** Words the person added to their dictionary. */

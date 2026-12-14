@@ -2,7 +2,7 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { cueNameRange, docToBlocks, findNamesInText } from '../lib/docModel'
-import { paginate, type PageBreakInfo, type Pagination } from '../lib/layout'
+import { CONTD_SUFFIX, paginate, type PageBreakInfo, type Pagination } from '../lib/layout'
 import { ELEMENT_SPECS, PAGE, type Block } from '../lib/types'
 import { bridge, REFRESH_META } from './bridge'
 
@@ -58,6 +58,16 @@ function emojiWidget(emoji: string, where: 'cue' | 'text'): HTMLElement {
   return el
 }
 
+/** The automatic "(CONT'D)" after a cue: shown, printed, but never part of the name. */
+function contdWidget(): HTMLElement {
+  const el = document.createElement('span')
+  el.className = 'auto-contd'
+  el.contentEditable = 'false'
+  el.textContent = CONTD_SUFFIX
+  el.title = "Added automatically: the same character spoke last. It isn't part of the name."
+  return el
+}
+
 function escapeHtml(s: string) {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 }
@@ -99,6 +109,13 @@ function build(state: EditorState): LayoutState {
       ignoreSelection: true,
     }),
   )
+
+  // Automatic (CONT'D) after a cue when the same character spoke last.
+  pagination.contdCues.forEach((on, i) => {
+    if (!on) return
+    const end = positions[i] + doc.child(i).nodeSize - 1
+    decos.push(Decoration.widget(end, contdWidget, { side: 1, key: 'auto-contd', ignoreSelection: true, marks: [] }))
+  })
 
   // Scene numbers.
   if (bridge.sceneNumbers) {

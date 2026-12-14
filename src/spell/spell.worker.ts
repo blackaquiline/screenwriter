@@ -9,6 +9,7 @@ import gbUrl from './data/en-GB-dic.txt?url'
 import gbExtraUrl from './data/en-GB-extra.txt?url'
 import usUrl from './data/en-US-dic.txt?url'
 import usExtraUrl from './data/en-US-extra.txt?url'
+import vocabUrl from './data/en-vocab.txt?url'
 import freqUrl from './data/freq.txt?url'
 import { Speller } from './core'
 
@@ -37,8 +38,14 @@ const text = async (url: string) => {
 
 async function load(lang: SpellLang): Promise<Speller> {
   const gb = lang === 'en-GB'
-  const [aff, dic, extra, freq] = await Promise.all([text(affUrl), text(gb ? gbUrl : usUrl), text(gb ? gbExtraUrl : usExtraUrl), text(freqUrl)])
-  const s = new Speller(nspell(aff, dic), freq.split('\n'), extra.split('\n'))
+  const [aff, dic, rare, freq, vocab] = await Promise.all([
+    text(affUrl),
+    text(gb ? gbUrl : usUrl),
+    text(gb ? gbExtraUrl : usExtraUrl),
+    text(freqUrl),
+    text(vocabUrl),
+  ])
+  const s = new Speller(nspell(aff, dic), freq.split('\n'), rare.split('\n'), vocab.split('\n'))
   s.setExtra(extra)
   return s
 }
