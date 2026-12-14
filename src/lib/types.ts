@@ -136,6 +136,8 @@ export interface ScriptSettings {
   autoColor: boolean
   autoColorInText: boolean
   exportClean: boolean
+  /** Show every scene heading in bold, on screen and in the PDF. */
+  boldSceneHeadings?: boolean
 }
 
 export interface Script {
@@ -170,6 +172,7 @@ export const DEFAULT_SETTINGS: ScriptSettings = {
   autoColor: true,
   autoColorInText: true,
   exportClean: false,
+  boldSceneHeadings: false,
 }
 
 export const TEXT_COLORS = [

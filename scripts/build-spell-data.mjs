@@ -11,6 +11,9 @@
 //       via subtlex-word-frequencies), used to rank suggestions
 //   LICENSE-dictionaries.txt
 //
+// en-vocab.txt (brands, slang, weapons, jargon and other words SCOWL misses) is written by
+// hand and is not touched by this script.
+//
 // Run with: node scripts/build-spell-data.mjs
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'

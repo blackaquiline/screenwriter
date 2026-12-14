@@ -1,0 +1,216 @@
+# Words the SCOWL dictionaries miss that turn up in scripts: brand names people use as
+# ordinary words, weapons, drugs, slang, profanity, tech, police, military and medical
+# jargon, food, sports and film-set talk. Written for this app (same license as the code).
+#
+# One or more words per line, separated by spaces. "word/model" gives the word the same
+# endings as model (plurals, -ed, -ing, possessives). A lowercase word is accepted in any
+# case (glock, Glock, GLOCK); a mixed-case word (iPhone) as written and in lowercase; an
+# all-caps word (FBI) only in capitals. A lowercase word whose capitalized form is in the
+# dictionary (velcro, Velcro) takes that form's endings automatically.
+
+# ---------- Brand names used as everyday words ----------
+frisbee/bee kleenex xerox xeroxed xeroxing velcro jacuzzi dumpster taser tasered tasering tase/base tased tasing
+styrofoam popsicle/icicle band-aid bandaid/aid q-tip qtip/tip ziploc rollerblade rollerbladed rollerblading jetski/ski
+laundromat plexiglas plexiglass formica muzak astroturf jeep sharpie/movie post-it tupperware crockpot/pot crock-pot
+jell-o jello lycra kevlar teflon gore-tex windbreaker/breaker breathalyzer/analyzer breathalyse breathalysed
+dictaphone/phone rolodex polaroid zamboni/zombie segway/way winnebago jumbotron/tron onesie walkman discman
+scotch bubblewrap/wrap bubble-wrap chapstick/stick vaseline lysol windex clorox febreze tylenol advil motrin
+benadryl nyquil dayquil pepto tums neosporin visine sudafed claritin zyrtec midol robitussin listerine
+tampax kotex tic-tac pez slurpee/coffee icee gatorade powerade kool-aid koolaid red-bull redbull
+pepsi sprite fanta mountain-dew nesquik ovaltine twinkie/movie twinkies oreo oreos cheerios doritos cheetos
+pringles skittles snickers hershey/movie hershey's kitkat/cat tootsie tostitos fritos funyuns
+nutella velveeta cheez spam jiffy smucker's heinz crisco bisquick pop-tart poptart/tart eggo eggos
+starbucks mcdonald's mcdonalds mickey-d's mcmuffin/muffin mcnuggets/nugget mcflurry big-mac wendy's denny's
+IHOP applebee's chipotle subway KFC popeyes dunkin krispy kreme cinnabon sbarro panera chick-fil-a
+walmart costco kmart ikea safeway kroger walgreens CVS sears macy's bloomingdale's nordstrom
+amazon etsy ebay craigslist zillow yelp groupon fedex fedexed fedexing ups usps DHL u-haul uhaul amtrak greyhound
+visa mastercard amex paypal venmo venmoed zelle cashapp/app
+nike nikes adidas reebok converse vans timberlands crocs uggs birkenstocks louboutins jordans levi's levis
+wrangler carhartt patagonia prada gucci versace chanel armani rolex/index rolexes cartier hermès hermes
+dior givenchy balenciaga burberry fendi valentino louis vuitton yeezy/easy yeezys supreme
+lexus prius tesla teslas camaro corvette mustang porsche ferrari ferraris lambo lambos lamborghini maserati
+BMW beemer/dimmer beamer/dimmer benz mercedes cadillac caddy/daddy escalade hummer humvee chevy chevys
+chevrolet impala silverado tahoe subaru toyota honda hyundai kia nissan mazda volvo volkswagen jetta audi
+bentley rolls-royce harley harleys ducati kawasaki yamaha vespa minivan/van
+
+# ---------- Tech, phones and the internet ----------
+iPhone iPhones iPad iPads iPod iPods iMac iMacs MacBook MacBooks AirPods AirTag/tag iCloud iTunes iMessage/message
+android androids google googled googling youtube youtuber youtubers tiktok tiktoker instagram insta instagrammed
+facebook facebooked twitter tweeted tweeting retweet/tweet retweeted snapchat snapchatted whatsapp
+uber ubered lyft doordash grubhub postmates airbnb netflix hulu HBO spotify siri alexa cortana roomba fitbit gopro
+xbox playstation nintendo wii gameboy fortnite minecraft pokémon pokemon pikachu tetris pac-man pacman
+photoshop photoshopped photoshopping powerpoint excel skype skyped skyping facetime facetimed facetiming zoom zoomed
+bluetooth wifi wi-fi hotspot/spot USB HDMI DVD DVDs blu-ray bluray DVR DVRs tivo tivoed VHS VCR VCRs
+smartphone/phone chromebook/book kindle kindles linkedin tinder bumble grindr reddit redditor/editor wikipedia
+emoji emojis gif gifs jpeg jpegs pdf pdfs dm dms dmed dming texted texting sexted sexting selfie selfies
+photobomb/bomb photobombed photobombing livestream/stream webcam/cam webcams captcha url urls
+ethernet firewall/wall cyber cyberattack/attack cybersecurity cyberbully/bully cyberbullying cyberstalker
+doxx doxxed doxxing doxing phishing malware ransomware spyware botnet/net rootkit/kit darknet/net
+bitcoin/coin ethereum NFT NFTs crypto blockchain/chain metaverse/verse chatgpt ai app apps
+email emailed emailing emails e-mail e-mailed voicemail/mail voicemails wifi unfollow unfollowed unfriend/friend
+unfriended screenshot/shot screenshotted screencap/cap autocorrect/correct autocorrected spam spammed spamming
+hashtag/tag hashtags clickbait influencer/teacher subreddit/edit login/begin logins logout/out signup/up
+username/name usernames passcode/code passcodes keycard/card keycards keypad/pad touchpad/pad trackpad/pad
+smartwatch/watch earbud/bud earbuds headset/set headsets laptop/top laptops desktop/top tablet tablets
+modem modems router/outer routers server servers wifi-enabled hacktivist/activist hackathon hackers
+
+# ---------- Weapons ----------
+glock glocks beretta berettas uzi uzis kalashnikov kalashnikovs ak
+mossberg benelli ruger walther makarov sig sauer sig-sauer heckler koch armalite bushmaster remington winchester
+colt colts derringer derringers magnum magnums luger lugers mauser mausers thompson tommy-gun tommygun/gun
+nunchucks nunchuck/chuck nunchaku shuriken kunai katana/banana katanas wakizashi tanto sai shiv shivs shanked shanking
+switchblade/blade switchblades butterfly-knife balisong ka-bar kabar/bar machete machetes bowie
+flashbang/bang flashbangs frag frags claymore claymores RPG RPGs bazooka bazookas grenade grenades molotov molotovs
+hollowpoint/point hollowpoints hollow-point birdshot/shot buckshot slugs ammo mags mag clip clips speedloader/loader
+suppressor/oppressor silencer/silencer scope scoped sniper/viper snipers sidearm/arm sidearms twelve-gauge sawed-off
+taser tasers stun-gun pepper-spray mace maced macing bear-spray zip-tie/tie zip-ties ziptie/tie zipties
+humvee humvees APC APCs blackhawk blackhawks chinook chinooks drone drones predator reaper
+
+# ---------- Police, crime, military and spies ----------
+perp/herb perps unsub unsubs juvie vic vics DOA DOAs APB bolo bolos CSI CSU NCIS NYPD LAPD FBI CIA NSA DEA ATF
+ice DHS SWAT cop cops po-po popo feds fed
+mirandize mirandized lojack rap-sheet rapsheet/sheet mugshot/shot mugshots perp-walk lineup/up lineups
+gangbanger/banger gangbangers crips bloods narc narcs narco narcos sicario sicarios cartel kingpin/pin
+cokehead/head crackhead/head methhead/head tweaker/speaker tweakers junkie dopehead/head pothead/head stoner stoners
+pimp pimping pimped hooker hookers ho hos bookie bookies loan-shark mobster mobsters wiseguy/guy wiseguys capo capos
+consigliere goombah goomba omertà omerta made-man hitman/man hitmen triad triads yakuza bratva
+sitrep/rep exfil exfiltrate/infiltrate exfiltrated infil op ops opsec comms evac evacked medevac medivac
+oorah hooah hoorah roger copy wilco tango charlie bravo foxtrot whiskey sierra overwatch/watch
+recon/con rendezvous fob fobs MRE MREs jarhead/head jarheads grunt grunts leatherneck/neck devil-dog
+squadmate/mate squadmates teammate/mate spec-ops special-ops black-ops blackops navy-seal seals delta
+NATO KGB CIA mossad stasi interpol europol scotland-yard
+safehouse/house safehouses dead-drop deaddrop/drop burner burners burner-phone wiretap/tap wiretapped wiretapping
+stakeout/out stakeouts bodycam dashcam surveil/curtail surveilled surveilling
+
+# ---------- Drugs and medicine ----------
+meds med meth crank smack molly MDMA ecstasy ketamine xanax xannies vicodin oxy oxys oxycontin oxycodone
+fentanyl adderall ambien valium percocet percs klonopin ativan prozac zoloft lexapro wellbutrin ritalin suboxone
+narcan naloxone methadone roofie/goalie roofies roofied GHB LSD shrooms ayahuasca peyote DMT PCP
+bong bongs blunt blunts spliff spliffs doobie doobies edibles vape/ape vapes vaped vaping vaper/paper juul juuling
+coke cokehead eightball eight-ball dimebag/bag dime-bag nickel-bag kilo kilos kush ganja reefer weed
+viagra cialis botox botoxed lipo liposuction/suction tylenol aspirin ibuprofen acetaminophen naproxen
+epipen/pen epi defib/rib defibs defibbed defibbing intubate/incubate intubated intubating intubation
+EKG EKGs ECG ECGs EEG ct cat-scan MRI MRIs IV IVs BP tox tox-screen PTSD ADHD OCD ob-gyn obgyn
+peds ER ICU NICU PICU or CPR DNR DNRs BVM CBC labs vitals sats stat
+v-fib vfib v-tach vtach a-fib afib asystole tachy tachycardic bradycardic hypotensive hypertensive hypoxic
+hypovolemic hypoglycemic hyperglycemic septic sepsis tamponade pneumothorax hemothorax thoracotomy sternotomy
+cricothyrotomy trach trachs tracheotomy intubation extubate/intubate extubated ambu
+scrubs gurney gurneys crash-cart resus triage triaged morgue coroner coroners autopsy autopsied toe-tag
+chemo radiation dialysis biopsy biopsies mammogram/program colonoscopy endoscopy ultrasound sonogram/program
+covid coronavirus/virus pandemic/epidemic lockdown/down lockdowns PPE hazmat/mat antivax/tax
+antivaxxer antivaxxers vaxxed vax booster/rooster
+
+# ---------- Slang, dialogue and profanity ----------
+dumbass dumbasses smartass smartasses badass badasses hardass kickass kick-ass jackass asshat/hat asshats
+asswipe/wipe assface assclown/clown dickhead dickheads dickwad dickweed douche douches douchebag/bag douchebags
+douchey douchy skank skanks skanky twat twats wanker wankers wank wanking tosser tossers bellend/end bellends
+pillock pillocks minger arsehole arseholes knobhead/head knobheads git gits sod sodding bloody bugger buggered
+cocksucker cocksuckers cockblock/block cockblocked cockblocking butthead/head buttheads butthole buttholes
+buttface jerkoff/off jerk-off jagoff jizz boner boners horndog/dog hornball/ball milf milfs dilf thot simp/limp
+simping incel incels cuck cucks fuckwit fuckwits fucktard fuckface fuckhead fuckup/up fuckups fuck-up fuckboy/boy
+clusterfuck mindfuck shithole shitholes shitshow/show shitstorm/storm shitless shitter shitload/load shitloads
+shitfaced shitfaced horseshit chickenshit apeshit batshit dipshit dipshits bullshitter bullshitting jackoff
+goddamnit goddammit dammit damnit frickin fricking freakin effing f-ing bleeping sonofabitch sumbitch
+mofo mofos motherfucking motherfuckin muthafucka muthafuckas mutha
+wtf omg lol lmao lmfao rofl smh brb idk tbh fomo yolo bff bffs irl afk tl;dr imho FYI ASAP ETA
+bae bruh bro bros brah brahs dawg homie homies homeboy/boy homeboys homegirl/girl shawty fam bestie besties peeps
+bougie ratchet lit salty woke cringe cringey cringy sus no-cap simp stan stans flex flexing drip slay slayed
+yeet dope swag swagger bling baller ballers ballin thug thugs gangsta gangstas playa playas pimpin crunk hella
+gnarly rad tubular bodacious grody legit sketchy janky jank wonky cray totes obvi adorbs whatevs deets sitch tix
+vibes chillax chillin chilling hookup/up hookups booty-call sext nudes butt-dial mansplain frenemy bromance
+bridezilla momzilla hangry ginormous humongous whatchamacallit thingamajig thingamabob doohickey
+thingy whatnot whatsit oopsie oopsy okey-dokey okeydokey okey-doke easy-peasy lemon-squeezy hunky-dory
+willy-nilly wishy-washy hokey hooey malarkey poppycock balderdash gobbledygook kerfuffle brouhaha hullabaloo
+smidge smidgen teensy itsy-bitsy itsy bitsy teeny teeny-weeny teeny-tiny itty-bitty itty bitty yadda yadda-yadda
+boohoo boo-hoo mwah mwahaha muahaha bwahaha phew whew yeesh sheesh jeesh yowza yowzers zoinks cowabunga
+booyah booya woot whoop whoopee whoop-de-doo hubba hubba-hubba yippee yippie yee-haw yeehaw giddyup giddy-up
+ahem ahoy aloha ciao adios amigo amigos alrighty righty righto mkay m'kay mmkay okey kay
+snuck ahold nevermind dunno whaddaya wassup whassup sup yo yous youse ya'll
+fella fellas lady ladies dude dudes dudette broski bruv innit mate mates blimey cor crikey bollocks knackered
+gobsmacked chuffed skint gutted cheeky dodgy naff quid quids fiver tenner wanker loo telly fag fags ciggie ciggies
+ciggy cig cigs smoko arvo brekkie barbie sheila servo bogan dunny g'day mozzie esky thongs ute utes
+y'know 'kay 'cuz cuz coz lil lil' ol' ole ma pa pop pops mama mamma momma grandma gramma grams
+grampa gramps granddad grandpappy nana nanna meemaw/maw peepaw/paw mawmaw pawpaw auntie aunties
+
+# ---------- Yiddish, Spanish and other borrowed dialogue ----------
+mazel tov oy vey schmuck schmucks schlep schlepped schlepping schmooze schmoozing putz klutz kvetch kvetching
+chutzpah mensch nosh noshing shtick schtick spiel tchotchke tchotchkes bubbe zayde bubbie bubbeleh meshugge
+meshuggeneh goy goyim shiksa schmaltz schmaltzy nebbish yenta mishegoss bupkis bupkes verklempt shalom
+hola gracias por favor señor señora señorita senor senora senorita chica chicas chico chicos muchacho muchachos
+mija mijo abuela abuelo abuelita mamacita papi vato órale orale ándale andale arriba amigo amiga vamos
+qué que pero sí si bueno buenos buenas dias días noches mañana manana loco loca pendejo pendejos cabrón cabron
+puta mierda dios madre padre hermano hermana cerveza tequila mezcal chupacabra
+merci bonjour bonsoir oui non mademoiselle madame monsieur voilà voila touché touche c'est la vie déjà vu deja
+danke bitte nein ja achtung schnell wunderbar gesundheit auf wiedersehen guten tag morgen fräulein fraulein
+grazie prego ciao bella bello capisce capiche mamma mia paisan paisano signore signora signorina
+namaste konnichiwa arigato sayonara kawaii senpai sensei sushi dojo samurai ninja ninjas shinobi
+habibi inshallah mashallah wallah yalla salaam salam aleikum alaikum
+
+# ---------- Food and drink ----------
+sriracha kombucha quinoa kale acai açaí matcha boba chai latte lattes frappuccino/cappuccino frappuccinos
+macchiato cappuccino espresso americano cold-brew mimosa mimosas mojito mojitos margarita margaritas sangria
+prosecco rosé rose merlot pinot chardonnay cabernet moscato malbec riesling tequila mezcal soju sake
+sushi sashimi ramen pho banh bibimbap kimchi bulgogi teriyaki tempura edamame gyoza dim sum wonton wontons
+lo-mein chow-mein kung-pao tikka masala biryani naan samosa samosas tandoori vindaloo korma paneer daal
+falafel hummus shawarma gyro gyros tzatziki pita pitas baklava burrito burritos quesadilla quesadillas
+enchilada enchiladas tamale tamales taco tacos nachos guac guacamole salsa churro churros empanada empanadas
+ceviche carnitas carne asada pozole horchata jalapeño jalapeños jalapeno jalapenos chipotle chimichanga
+panini paninis bruschetta prosciutto gnocchi risotto tiramisu cannoli gelato focaccia ciabatta calzone calzones
+stromboli pepperoni arugula burrata mozzarella parm parmesan ricotta charcuterie croissant croissants brioche
+baguette baguettes crêpe crêpes crepe crepes macaron macarons éclair eclair eclairs quiche poutine
+bagel bagels schmear lox latke latkes knish knishes matzo matzah challah pastrami reuben hoagie hoagies
+po'boy po'boys cheesesteak/steak cheesesteaks corndog/dog corndogs hotdog/dog hotdogs s'mores smores pb&j
+mac-and-cheese froyo slushie slushies smoothie smoothies milkshake milkshakes frappe frappé
+keto paleo vegan vegans gluten-free poke cronut/nut donut donuts beignet beignets funnel-cake
+creamsicle/icicle fudgsicle/icicle jerky slim-jim twizzlers jawbreaker/breaker jawbreakers gobstopper
+meatball/ball meatballs meatloaf/loaf fajita fajitas brisket ribeye/eye ribeyes sirloin filet-mignon
+tater tots tater-tots hashbrowns hash-browns flapjack/jack flapjacks waffle waffles shortstack
+cheeseburger/burger cheeseburgers veggie veggies veggie-burger ketchup catsup mayo mayonnaise aioli
+ranch sriracha tabasco balsamic vinaigrette pesto marinara alfredo bolognese carbonara
+
+# ---------- Sports, games and fighting ----------
+prank/walk pranking prankster/monster pickleball/ball skateboarding ollie ollies kickflip/flip kickflips snowboard snowboarding snowboarder snowboarders
+parkour crossfit zumba pilates yoga spin spinning taekwondo jiu-jitsu jujitsu jiujitsu krav maga muay thai MMA UFC
+wrestlemania smackdown suplex suplexed chokehold/hold chokeholds headlock/lock headlocks uppercut/cut uppercuts
+haymaker/maker haymakers sucker-punch roundhouse beatdown/down beatdowns takedown/down takedowns faceplant/plant
+faceplanted wedgie wedgies noogie noogies swirly swirlies dodgeball kickball tetherball foosball cornhole
+beer-pong jenga uno scrabble monopoly yahtzee sudoku mahjong pinochle blackjack craps roulette keno pachinko
+quarterback QB QBs wideout/out linebacker/backer touchdown/down halftime overtime playoffs playoff superbowl
+slam-dunk three-pointer alley-oop layup/up layups buzzer-beater homer homers strikeout/out shortstop bullpen
+curveball/ball knuckleball/ball fastball/ball changeup/up nascar pit-stop dragster/roadster motocross BMX skatepark/park
+halfpipe/pipe esports e-sports gamer gamers gamertag/tag noob noobs newb newbie pwned pwn respawn/spawn
+respawned speedrun/run speedrunner/runner lag laggy glitch glitchy
+
+# ---------- Film, TV and the writing business ----------
+beat-sheet spec specs writers' showrunner showrunners webisode/episode webisodes cold-open teaser tag b-roll broll
+mocap/cap greenscreen/screen green-screen bluescreen/screen previs previz dailies rushes gaffer gaffers grip grips
+best-boy key-grip ad ads pa pas crafty craft-services slate clapperboard/board boom lav lavs lavalier
+colorist/colonist colourist colorists storyboarded storyboarding animatic animatics rotoscope rotoscoped rotoscoping
+chroma keying martini abby-singer magic-hour golden-hour blocking sides callback callbacks headshot/shot headshots
+castmate/mate castmates costar co-star costars co-starring cameo cameos walk-on walk-ons wryly
+superimpose superimposed title-card intertitle/title intertitles lower-third match-cut j-cut l-cut fade-in fade-out
+iris-in iris-out rack-focus push-in pull-back dutch-angle crane-shot drone-shot tracking-shot two-shot
+over-the-shoulder reaction-shot cutaway/away cutaways interstitial interstitials
+mcguffin macguffin deus ex machina denouement anagnorisis hamartia peripeteia
+tentpole/pole tentpoles prequel/sequel prequels reboot reboots rebooted remake remakes spinoff/off spinoffs
+spin-off outro/intro outros sizzle-reel lookbook/book lookbooks pitch-deck one-pager one-sheet one-sheets
+exec execs upfronts primetime sitcom sitcoms procedural procedurals whodunit whodunnit
+slasher slashers giallo kaiju mecha anime manga isekai fanboy/boy fanboys fangirl/girl fangirls fangirling
+shipper/skipper shippers retcon/con retconned retconning headcanon/canon fanon mary-sue
+streamer/steamer streamers bingeable binge-watch binge-watched binge-watching cliffhanger cliffhangers
+reshoot/shoot reshoots reshot voiceover voiceovers v.o. o.s. o.c. b.g. pov povs ecu ecus
+
+# ---------- Science fiction, fantasy and horror ----------
+lightsaber/saber lightsabers jedi jedis sith wookiee wookiees droid droids starship starships hyperdrive/drive
+hyperspace warp-speed phaser/laser phasers holodeck/deck holodecks cyborg cyborgs replicant replicants mech mechs
+terraform/form terraformed terraforming wormhole/hole wormholes multiverse/universe multiverses metahuman/human metahumans
+superpowered supervillain/villain supervillains superhero superheroes superheroine supersuit/suit
+kryptonite batmobile batcave spidey muggle muggles quidditch horcrux horcruxes hobbit hobbits orc orcs elven
+dwarven dwarves shapeshifter/shifter shapeshifters shapeshifting shapeshift/shift werewolves vampiric zombified
+zombie zombies undead lich liches necromancer/romancer necromancers necromancy telekinesis telekinetic telepath/path
+telepaths precog/cog precogs clairvoyant clairvoyance timeline timelines time-travel time-traveler xenomorph/morph
+xenomorphs teleport/report teleported teleporting teleporter/reporter teleporters forcefield/field forcefields
+nanobot/bot nanobots nanites nanotech/tech biotech cybernetic cybernetics exoskeleton/skeleton exosuit/suit
+poltergeist poltergeists doppelganger doppelgänger doppelgangers banshee banshees wendigo wendigos chupacabra
+skinwalker/walker skinwalkers djinn jinn golem golems kraken leviathan
+

@@ -104,6 +104,8 @@ export interface Pagination {
   blockPages: number[]
   sceneNumbers: (number | undefined)[]
   linesOnLastPage: number
+  /** Character cues that get an automatic "(CONT'D)" (see autoContd). */
+  contdCues: boolean[]
 }
 
 interface UnitLine {
@@ -123,7 +125,45 @@ export function characterName(text: string): string {
     .trim()
 }
 
-export function paginate(blocks: Block[]): Pagination {
+export const CONTD_SUFFIX = " (CONT'D)"
+
+/**
+ * Which character cues get an automatic "(CONT'D)": the same character spoke the
+ * previous speech and only other elements (action, a shot, a transition) sit in
+ * between. Names are compared without extensions, so "LEO (V.O.)" continues "LEO".
+ * A scene heading starts fresh, cues that already say CONT'D are left alone, and
+ * dual dialogue (a cue ending in ^) never gets one.
+ */
+export function autoContd(blocks: Block[]): boolean[] {
+  const out: boolean[] = new Array(blocks.length).fill(false)
+  let last = ''
+  let gap = false
+  blocks.forEach((b, i) => {
+    if (b.type === 'scene') {
+      last = ''
+      gap = false
+      return
+    }
+    if (b.type === 'character') {
+      const text = blockText(b)
+      const name = characterName(text)
+      if (!name) return
+      const dual = /\^\s*$/.test(text)
+      const typed = /\(\s*CONT['’]?D\.?\s*\)/i.test(text)
+      if (name === last && gap && !dual && !typed) out[i] = true
+      last = dual ? '' : name
+      gap = false
+      return
+    }
+    if (b.type === 'dialogue' || b.type === 'parenthetical') return
+    if (blockText(b).trim()) gap = true
+  })
+  return out
+}
+
+export function paginate(source: Block[]): Pagination {
+  const contdCues = autoContd(source)
+  const blocks = source.map((b, i) => (contdCues[i] ? { ...b, runs: [...b.runs, { text: CONTD_SUFFIX }] } : b))
   const L = PAGE.linesPerPage
   const pages: PageLine[][] = []
   const breaks: PageBreakInfo[] = []
@@ -277,5 +317,5 @@ export function paginate(blocks: Block[]): Pagination {
   }
 
   pages.push(cur)
-  return { pages, breaks, blockPages, sceneNumbers, linesOnLastPage: cur.length }
+  return { pages, breaks, blockPages, sceneNumbers, linesOnLastPage: cur.length, contdCues }
 }
