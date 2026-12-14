@@ -2,6 +2,7 @@ import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import type { ElementType } from '../lib/types'
 import { ELEMENT_ORDER } from '../lib/types'
+import { uppercaseAtCursor } from './words'
 import { acceptSuggestion, moveSuggestion, dismissSuggestion, suggestionKey } from './suggestions'
 
 /** Enter at the end of a block creates this element next. */
@@ -198,6 +199,10 @@ export const ScreenplayKeymap = Extension.create({
         return true
       },
       'Shift-Enter': () => ed().commands.setHardBreak(),
+      // Ctrl+U / Cmd+U: word at the cursor (or the selection) to UPPERCASE.
+      // This replaces the Underline extension's Mod-U; underline stays in the right-click menu.
+      'Mod-u': () => uppercaseAtCursor(ed()),
+      'Mod-U': () => uppercaseAtCursor(ed()),
       Tab: () => {
         const s = sug()
         if (s?.active && s.items.length) return acceptSuggestion(ed().view)

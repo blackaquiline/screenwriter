@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/react'
 import { TextSelection } from '@tiptap/pm/state'
 import {
   BookOpen,
+  CaseUpper,
   Bold,
   Check,
   ChevronRight,
@@ -31,7 +32,7 @@ import { NARRATOR } from './TableRead'
 import { spell } from '../spell/engine'
 import { issueAt } from '../spell/plugin'
 import type { Issue } from '../spell/scan'
-import { WORD_RE, matchCase, wordAt, wordHippoUrl } from '../editor/words'
+import { WORD_RE, matchCase, uppercaseAtCursor, wordAt, wordHippoUrl } from '../editor/words'
 
 /* ---------- Thesaurus lookups (via the Worker, see worker/thesaurus.ts) ---------- */
 
@@ -417,7 +418,8 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
           <>
             {item({ id: 'Bold', icon: <Bold size={14} />, label: 'Bold', checked: active('bold'), hint: key(MOD, 'B'), onClick: () => run(() => chain().toggleBold().run()) })}
             {item({ id: 'Italic', icon: <Italic size={14} />, label: 'Italic', checked: active('italic'), hint: key(MOD, 'I'), onClick: () => run(() => chain().toggleItalic().run()) })}
-            {item({ id: 'Underline', icon: <Underline size={14} />, label: 'Underline', checked: active('underline'), hint: key(MOD, 'U'), onClick: () => run(() => chain().toggleUnderline().run()) })}
+            {item({ id: 'Uppercase', icon: <CaseUpper size={14} />, label: 'UPPERCASE', hint: key(MOD, 'U'), onClick: () => run(() => { selectTarget(); uppercaseAtCursor(editor) }) })}
+            {item({ id: 'Underline', icon: <Underline size={14} />, label: 'Underline', checked: active('underline'), onClick: () => run(() => chain().toggleUnderline().run()) })}
             {divider}
             {item({ id: 'Remove color and highlight', icon: <PaintBucket size={14} />, label: 'Remove color and highlight', onClick: () => run(() => chain().unsetColor().unsetBackgroundColor().run()) })}
             {item({ id: 'Plain text', icon: <Type size={14} />, label: 'Plain text', title: 'Removes bold, italic, underline, color and highlight', onClick: () => run(() => chain().unsetBold().unsetItalic().unsetUnderline().unsetColor().unsetBackgroundColor().run()) })}
