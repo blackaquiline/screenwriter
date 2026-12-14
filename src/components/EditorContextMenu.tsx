@@ -512,9 +512,10 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
                 ? `Puts ${dual.names[0]} and ${dual.names[1]} back one after the other`
                 : dual.kind === 'make'
                   ? `Puts ${dual.names[0]} and ${dual.names[1]} side by side, speaking at the same time`
-                  : "Needs another character's speech right before or after this one",
-            onClick: () => run(() => dual.kind !== 'none' && setDual(editor, dual.cuePos, dual.kind === 'make')),
+                  : dual.reason,
+            onClick: () => run(() => dual.kind !== 'none' && setDual(editor, dual)),
           })}
+        {dual?.kind === 'none' && <div className="px-2.5 pb-1.5 pl-[34px] text-[12px] leading-snug text-[var(--muted)]">{dual.reason}</div>}
         {divider}
         {item({
           id: 'read',
