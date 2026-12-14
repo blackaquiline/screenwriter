@@ -1,3 +1,4 @@
+import { findDualPairs } from './layout'
 import type { Block, ElementType, Run, TitlePage } from './types'
 
 /* Final Draft (.fdx) import and export. */
@@ -40,12 +41,27 @@ function textXml(runs: Run[], upper: boolean): string {
 
 export function exportFdx(blocks: Block[], tp: TitlePage, sceneNumbers: boolean): string {
   let scene = 0
-  const paras = blocks.map((b) => {
+  const para = (b: Block, indent: string) => {
     const upper = b.type === 'scene' || b.type === 'character' || b.type === 'transition' || b.type === 'shot'
     const num = b.type === 'scene' && sceneNumbers ? ` Number="${++scene}"` : ''
+    const runs = b.type === 'character' ? stripCaret(b.runs) : b.runs
     // Final Draft keeps line breaks inside a paragraph as separate Text runs with a newline.
-    return `    <Paragraph Type="${TO_FDX[b.type]}"${num}>${textXml(b.runs, upper)}</Paragraph>`
-  })
+    return `${indent}<Paragraph Type="${TO_FDX[b.type]}"${num}>${textXml(runs, upper)}</Paragraph>`
+  }
+  // Dual dialogue goes inside a DualDialogue wrapper paragraph, both speeches together.
+  const pairs = new Map(findDualPairs(blocks).map((p) => [p.left, p]))
+  const paras: string[] = []
+  for (let i = 0; i < blocks.length; i++) {
+    const pair = pairs.get(i)
+    if (!pair) {
+      paras.push(para(blocks[i], '    '))
+      continue
+    }
+    paras.push('    <Paragraph>', '      <DualDialogue>')
+    for (let k = pair.left; k < pair.end; k++) paras.push(para(blocks[k], '        '))
+    paras.push('      </DualDialogue>', '    </Paragraph>')
+    i = pair.end - 1
+  }
   const center = (t: string) => `      <Paragraph Alignment="Center" Type="General"><Text>${esc(t)}</Text></Paragraph>`
   const left = (t: string) => `      <Paragraph Alignment="Left" Type="General"><Text>${esc(t)}</Text></Paragraph>`
   const blank = '      <Paragraph Alignment="Left" Type="General"><Text></Text></Paragraph>'
@@ -74,6 +90,17 @@ ${tpLines.join('\n')}
 `
 }
 
+/** Drop a Fountain-style "^" from the end of a cue. */
+function stripCaret(runs: Run[]): Run[] {
+  const out = runs.map((r) => ({ ...r }))
+  for (let k = out.length - 1; k >= 0; k--) {
+    if (!out[k].text.trim()) continue
+    out[k].text = out[k].text.replace(/\s*\^\s*$/, '')
+    break
+  }
+  return out.filter((r) => r.text)
+}
+
 function readRuns(p: Element): Run[] {
   const runs: Run[] = []
   for (const t of Array.from(p.getElementsByTagName('Text'))) {
@@ -92,10 +119,23 @@ export function importFdx(xml: string): { blocks: Block[]; titlePage: Partial<Ti
   const content = Array.from(root.children).find((c) => c.tagName === 'Content')
   const blocks: Block[] = []
   if (content) {
-    // Paragraphs may sit inside DualDialogue wrappers; take them all in document order.
-    for (const p of Array.from(content.getElementsByTagName('Paragraph'))) {
+    const read = (p: Element) => {
       const type = FROM_FDX[(p.getAttribute('Type') ?? 'Action').toLowerCase()] ?? 'action'
       blocks.push({ type, runs: readRuns(p) })
+    }
+    for (const p of Array.from(content.children).filter((c) => c.tagName === 'Paragraph')) {
+      // Dual dialogue: a wrapper paragraph holding both speeches. Every cue after the first is dual.
+      const dual = Array.from(p.children).find((c) => c.tagName === 'DualDialogue')
+      if (!dual) {
+        read(p)
+        continue
+      }
+      let cues = 0
+      for (const inner of Array.from(dual.getElementsByTagName('Paragraph'))) {
+        read(inner)
+        const b = blocks[blocks.length - 1]
+        if (b.type === 'character' && cues++ > 0) b.dual = true
+      }
     }
   }
   const titlePage: Partial<TitlePage> = {}

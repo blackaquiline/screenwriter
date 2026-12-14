@@ -206,6 +206,32 @@ body {
   left: calc(100% + 0.25in);
 }
 
+/* Dual dialogue: two speeches side by side (see DUAL_SPECS in lib/types.ts). */
+.sp.dual-left.sp-character {
+  margin-left: 0.6in;
+  width: 2.4in;
+}
+.sp.dual-left.sp-parenthetical {
+  margin-left: 0.3in;
+  width: 2.2in;
+}
+.sp.dual-left.sp-dialogue {
+  margin-left: 0;
+  width: 2.8in;
+}
+.sp.dual-right.sp-character {
+  margin-left: 3.7in;
+  width: 2.4in;
+}
+.sp.dual-right.sp-parenthetical {
+  margin-left: 3.4in;
+  width: 2.2in;
+}
+.sp.dual-right.sp-dialogue {
+  margin-left: 3.1in;
+  width: 2.8in;
+}
+
 /* Placeholder for the empty current element. */
 .sp.is-empty::before {
   content: attr(data-placeholder);

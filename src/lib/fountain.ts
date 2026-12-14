@@ -1,3 +1,4 @@
+import { findDualPairs } from './layout'
 import type { Block, ElementType, Run, TitlePage } from './types'
 
 /* ---------------------------------- Export ---------------------------------- */
@@ -41,6 +42,7 @@ export function exportFountain(blocks: Block[], title: TitlePage, sceneNumbers: 
   if (tpLines.length) out.push(tpLines.join('\n'), '')
 
   let scene = 0
+  const dualCues = new Set(findDualPairs(blocks).map((p) => p.right))
   blocks.forEach((b, idx) => {
     const raw = runsToFountain(b.runs)
     const plainText = b.runs.map((r) => r.text).join('')
@@ -57,8 +59,9 @@ export function exportFountain(blocks: Block[], title: TitlePage, sceneNumbers: 
         break
       }
       case 'character': {
-        const line = raw.toUpperCase()
-        out.push(/[A-Z]/.test(line) ? line : `@${line}`)
+        let line = raw.toUpperCase().replace(/\s*\^\s*$/, '')
+        if (!/[A-Z]/.test(line)) line = `@${line}`
+        out.push(dualCues.has(idx) ? `${line} ^` : line)
         break
       }
       case 'parenthetical': {
@@ -222,6 +225,8 @@ export function importFountain(src: string): FountainDoc {
       (prevBlank && !nextBlank && /[A-Z]/.test(cueCandidate) && cueCandidate === cueCandidate.toUpperCase() && !/[a-z]/.test(cueCandidate))
     if (isCue) {
       add('character', line.replace(/^@/, '').replace(/\s*\^$/, ''))
+      // "NAME ^" is the second speech of dual dialogue.
+      if (/\^$/.test(line)) blocks[blocks.length - 1].dual = true
       while (!isBlank(lines[k + 1])) {
         k++
         const d = lines[k].trim()

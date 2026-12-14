@@ -25,7 +25,8 @@ export function docToBlocks(doc: PMNode): { blocks: Block[]; positions: number[]
         runs.push({ text: '\n' })
       }
     })
-    blocks.push({ type: (node.attrs.type as ElementType) ?? 'action', runs })
+    const type = (node.attrs.type as ElementType) ?? 'action'
+    blocks.push(type === 'character' && node.attrs.dual ? { type, runs, dual: true } : { type, runs })
     positions.push(offset)
   })
   return { blocks, positions }
@@ -52,7 +53,7 @@ export function blocksToJSON(blocks: Block[]): JSONNode {
           content.push(marks.length ? { type: 'text', text: part, marks } : { type: 'text', text: part })
         })
       }
-      return { type: 'block', attrs: { type: b.type }, content: content.length ? content : undefined }
+      return { type: 'block', attrs: b.dual ? { type: b.type, dual: true } : { type: b.type }, content: content.length ? content : undefined }
     }),
   }
 }

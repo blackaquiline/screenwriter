@@ -117,6 +117,24 @@ function build(state: EditorState): LayoutState {
     decos.push(Decoration.widget(end, contdWidget, { side: 1, key: 'auto-contd', ignoreSelection: true, marks: [] }))
   })
 
+  // Dual dialogue: narrow columns, with the right speech pulled up beside the left one.
+  // Widths match DUAL_SPECS, so the browser wraps each line where the layout says it does.
+  for (const pr of pagination.duals) {
+    for (let k = pr.left; k < pr.end; k++) {
+      const pos = positions[k]
+      const right = k >= pr.right
+      const style: string[] = []
+      if (k === pr.right) style.push(`margin-top:-${pr.leftLines * LINE_PT}pt`)
+      if (k === pr.end - 1 && pr.leftLines > pr.rightLines) style.push(`padding-bottom:${(pr.leftLines - pr.rightLines) * LINE_PT}pt`)
+      decos.push(
+        Decoration.node(pos, pos + doc.child(k).nodeSize, {
+          class: `dual ${right ? 'dual-right' : 'dual-left'}`,
+          ...(style.length ? { style: style.join(';') } : {}),
+        }),
+      )
+    }
+  }
+
   // Scene numbers.
   if (bridge.sceneNumbers) {
     blocks.forEach((b, i) => {

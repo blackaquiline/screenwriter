@@ -67,7 +67,8 @@ function setElement(editor: Editor, type: ElementType): boolean {
   const single = $from.parent
   state.doc.nodesBetween(from, to, (node, pos) => {
     if (node.type.name !== 'block') return
-    tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, type })
+    // Only a character cue can be dual dialogue.
+    tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, type, dual: type === 'character' ? node.attrs.dual : false })
     return false
   })
   // Parentheticals get their parentheses automatically.
@@ -103,6 +104,12 @@ export const ScreenplayBlock = Node.create({
         default: null,
         parseHTML: (el) => el.getAttribute('data-sid'),
         renderHTML: (attrs) => (attrs.sid ? { 'data-sid': attrs.sid } : {}),
+      },
+      /** On a character cue: dual dialogue with the speech right before it (see lib/layout findDualPairs). */
+      dual: {
+        default: false,
+        parseHTML: (el) => el.getAttribute('data-dual') === 'true',
+        renderHTML: (attrs) => (attrs.dual ? { 'data-dual': 'true' } : {}),
       },
       /** Alternate versions of this paragraph (see editor/alts.ts). Only the count reaches the DOM, for the margin marker. */
       alts: {

@@ -1,4 +1,4 @@
-import { ELEMENT_SPECS, PAGE, type Block, type ElementType, type Run } from './types'
+import { DUAL_RIGHT_COLUMN, DUAL_SPECS, ELEMENT_SPECS, PAGE, type Block, type ElementType, type Run } from './types'
 
 /** One wrapped line of a block: [start, end) character offsets into the block's text. */
 export interface WrappedLine {
@@ -80,6 +80,23 @@ export interface PageLine {
   runs: Run[]
   blockIndex: number
   sceneNumber?: number
+  /** Indent in characters from the left margin, when it differs from the element's usual one (dual dialogue). */
+  indent?: number
+  /** Dual dialogue: the right column's line printed on the same row. */
+  pair?: PageLine
+}
+
+/** Two speeches printed side by side. Indexes are block indexes. */
+export interface DualPair {
+  /** Cue of the left speech. */
+  left: number
+  /** Cue of the right speech (the one marked dual). */
+  right: number
+  /** One past the last block of the right speech. */
+  end: number
+  /** Printed lines of each column (cue included, no blank line before). */
+  leftLines: number
+  rightLines: number
 }
 
 /** Where a page break falls, for drawing it inside the editor. */
@@ -106,6 +123,8 @@ export interface Pagination {
   linesOnLastPage: number
   /** Character cues that get an automatic "(CONT'D)" (see autoContd). */
   contdCues: boolean[]
+  /** Dual dialogue pairs as laid out (see findDualPairs). */
+  duals: DualPair[]
 }
 
 interface UnitLine {
@@ -127,15 +146,59 @@ export function characterName(text: string): string {
 
 export const CONTD_SUFFIX = " (CONT'D)"
 
+const isSpeech = (b: Block | undefined) => !!b && (b.type === 'dialogue' || b.type === 'parenthetical')
+
+/** One past the last block of the speech whose cue is at `cue`. */
+export function speechEnd(blocks: Block[], cue: number): number {
+  let j = cue + 1
+  while (j < blocks.length && isSpeech(blocks[j])) j++
+  return j
+}
+
+/** The cue of the speech that block `i` belongs to, or -1 when it isn't part of one. */
+export function speechCue(blocks: Block[], i: number): number {
+  for (let k = i; k >= 0; k--) {
+    if (blocks[k].type === 'character') return k
+    if (!isSpeech(blocks[k])) return -1
+  }
+  return -1
+}
+
+/** A cue marked as the second half of dual dialogue. */
+export function isDualCue(b: Block): boolean {
+  return b.type === 'character' && !!b.dual
+}
+
+/**
+ * Dual dialogue pairs: a cue marked dual sits beside the speech right before it.
+ * The mark is ignored when no speech comes right before (action in between, say),
+ * or when that speech is already the right half of another pair.
+ */
+export function findDualPairs(blocks: Block[]): { left: number; right: number; end: number }[] {
+  const out: { left: number; right: number; end: number }[] = []
+  let lastRight = -1
+  blocks.forEach((b, i) => {
+    if (!isDualCue(b) || i === 0) return
+    const prev = blocks[i - 1]
+    if (prev.type !== 'character' && !isSpeech(prev)) return
+    const left = speechCue(blocks, i - 1)
+    if (left < 0 || left === lastRight) return
+    out.push({ left, right: i, end: speechEnd(blocks, i) })
+    lastRight = i
+  })
+  return out
+}
+
 /**
  * Which character cues get an automatic "(CONT'D)": the same character spoke the
  * previous speech and only other elements (action, a shot, a transition) sit in
  * between. Names are compared without extensions, so "LEO (V.O.)" continues "LEO".
  * A scene heading starts fresh, cues that already say CONT'D are left alone, and
- * dual dialogue (a cue ending in ^) never gets one.
+ * the right half of dual dialogue never gets one (the left half follows the usual rule).
  */
 export function autoContd(blocks: Block[]): boolean[] {
   const out: boolean[] = new Array(blocks.length).fill(false)
+  const rights = new Set(findDualPairs(blocks).map((p) => p.right))
   let last = ''
   let gap = false
   blocks.forEach((b, i) => {
@@ -148,7 +211,7 @@ export function autoContd(blocks: Block[]): boolean[] {
       const text = blockText(b)
       const name = characterName(text)
       if (!name) return
-      const dual = /\^\s*$/.test(text)
+      const dual = rights.has(i) || /\^\s*$/.test(text)
       const typed = /\(\s*CONT['’]?D\.?\s*\)/i.test(text)
       if (name === last && gap && !dual && !typed) out[i] = true
       last = dual ? '' : name
@@ -171,6 +234,8 @@ export function paginate(source: Block[]): Pagination {
   const sceneNumbers: (number | undefined)[] = new Array(blocks.length).fill(undefined)
   let cur: PageLine[] = []
   let sceneCount = 0
+  const duals: DualPair[] = []
+  const pairByLeft = new Map(findDualPairs(source).map((p) => [p.left, p]))
 
   const wrapped = blocks.map((b) => {
     const spec = ELEMENT_SPECS[b.type]
@@ -222,10 +287,52 @@ export function paginate(source: Block[]): Pagination {
       }
     })
 
+  /** Lines of a speech laid out in one column of dual dialogue. */
+  const columnLines = (from: number, to: number, column: number): PageLine[] => {
+    const out: PageLine[] = []
+    for (let k = from; k < to; k++) {
+      const b = blocks[k]
+      const dspec = DUAL_SPECS[b.type] ?? { indent: 0, width: 28 }
+      const upper = ELEMENT_SPECS[b.type].upper
+      for (const w of wrapText(upper ? blockText(b).toUpperCase() : blockText(b), dspec.width)) {
+        const runs = sliceRuns(b.runs, w.start, w.end)
+        out.push({
+          kind: 'text',
+          type: b.type,
+          runs: upper ? runs.map((r) => ({ ...r, text: r.text.toUpperCase() })) : runs,
+          blockIndex: k,
+          indent: column + dspec.indent,
+        })
+      }
+    }
+    return out
+  }
+
   let i = 0
   while (i < blocks.length) {
     const b = blocks[i]
     const spec = ELEMENT_SPECS[b.type]
+
+    const pair = b.type === 'character' ? pairByLeft.get(i) : undefined
+    if (pair) {
+      // Dual dialogue: both speeches side by side, kept together on one page.
+      const leftCol = columnLines(pair.left, pair.right, 0)
+      const rightCol = columnLines(pair.right, pair.end, DUAL_RIGHT_COLUMN)
+      const rows = Math.max(leftCol.length, rightCol.length)
+      // A pair taller than a page can't be kept together; it prints one speech after the other.
+      if (spec.spaceBefore + rows <= L) {
+        if (cur.length > 0 && cur.length + spec.spaceBefore + rows > L) newPage(i, 0)
+        for (let k = pair.left; k < pair.end; k++) blockPages[k] = pages.length + 1
+        if (cur.length > 0) pushBlank(i, b.type)
+        for (let r = 0; r < rows; r++) {
+          const l = leftCol[r] ?? { kind: 'text' as const, type: 'dialogue' as const, runs: [], blockIndex: pair.right - 1, indent: 0 }
+          cur.push({ ...l, pair: rightCol[r] })
+        }
+        duals.push({ ...pair, leftLines: leftCol.length, rightLines: rightCol.length })
+        i = pair.end
+        continue
+      }
+    }
 
     if (b.type === 'character') {
       // A dialogue unit: character cue plus its parentheticals and dialogue.
@@ -317,5 +424,5 @@ export function paginate(source: Block[]): Pagination {
   }
 
   pages.push(cur)
-  return { pages, breaks, blockPages, sceneNumbers, linesOnLastPage: cur.length, contdCues }
+  return { pages, breaks, blockPages, sceneNumbers, linesOnLastPage: cur.length, contdCues, duals }
 }
