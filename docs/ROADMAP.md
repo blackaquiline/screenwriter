@@ -59,7 +59,7 @@ docs/ROADMAP.md           This file
 - Anchored comments: select text > Comment; threads in the right margin beside their text; reply, resolve, delete
 - Final Draft (.fdx) import and export (also the way to move scripts to and from Arc Studio)
 - Google Drive backup and restore (drive.file scope; needs a Google OAuth client ID, set up once in the app)
-- Dual dialogue: right-click a speech > Make dual dialogue pairs it with the speech before it (or after it); Remove dual dialogue splits the pair. Stored as the `dual` attr on the second cue; side by side in the editor, PDF, Fountain (`^`) and Final Draft (`DualDialogue`); a pair is kept on one page; the right cue never gets an automatic (CONT'D)
+- Dual dialogue: right-click a speech > Make dual dialogue pairs it with the speech before it (or after it); Remove dual dialogue splits the pair. Stored as the `dual` attr on the second cue; side by side in the editor, PDF, Fountain (`^`) and Final Draft (`DualDialogue`); a pair is kept on one page; independent of the automatic (CONT'D)
 
 ## Later
 - Cloud sync and accounts (Cloudflare D1/KV, or Supabase)
