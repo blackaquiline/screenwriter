@@ -287,6 +287,8 @@ export interface PdfOptions {
   includeTitlePage: boolean
   sceneNumbers: boolean
   clean: boolean
+  /** Print every scene heading in bold. */
+  boldSceneHeadings?: boolean
 }
 
 /** Render blocks to a screenplay PDF and return it as a Blob. */
@@ -338,7 +340,8 @@ export async function buildPdf(blocks: Block[], opts: PdfOptions): Promise<Blob>
           doc.setFillColor(...bg)
           doc.rect(x, y - 1, w, LINE, 'F')
         }
-        const style = run.b && run.i ? 'bolditalic' : run.b ? 'bold' : run.i ? 'italic' : 'normal'
+        const bold = run.b || (opts.boldSceneHeadings && line.type === 'scene')
+        const style = bold && run.i ? 'bolditalic' : bold ? 'bold' : run.i ? 'italic' : 'normal'
         doc.setFont(FONT, style)
         if (color) doc.setTextColor(...color)
         else doc.setTextColor(0, 0, 0)

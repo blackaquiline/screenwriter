@@ -188,9 +188,13 @@ body {
 .sp.page-top {
   margin-top: 0;
 }
+.bold-scenes .sp-scene {
+  font-weight: 700;
+}
 .sp-scene[data-scene-number]::before,
 .sp-scene[data-scene-number]::after {
   content: attr(data-scene-number);
+  font-weight: 400;
   position: absolute;
   top: 0;
   color: var(--muted);

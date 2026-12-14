@@ -17,6 +17,8 @@ export function SceneNavigator({
   currentScene,
   sceneNumbers,
   onToggleNumbers,
+  boldHeadings,
+  onToggleBold,
   onJump,
   onMove,
   onStash,
@@ -28,6 +30,8 @@ export function SceneNavigator({
   currentScene: number
   sceneNumbers: boolean
   onToggleNumbers: (v: boolean) => void
+  boldHeadings: boolean
+  onToggleBold: (v: boolean) => void
   onJump: (sceneIdx: number) => void
   onMove: (from: number, to: number) => void
   onStash: (sceneIdx: number) => void
@@ -61,6 +65,7 @@ export function SceneNavigator({
         <>
           <div className="border-b border-[var(--border)] px-4 pb-2">
             <Toggle on={sceneNumbers} onChange={onToggleNumbers} label="Scene numbers" />
+            <Toggle on={boldHeadings} onChange={onToggleBold} label="Bold scene headings" />
           </div>
           <div className="thin-scroll flex-1 overflow-y-auto px-2 py-2" onDragOver={(e) => e.preventDefault()}>
             {scenes.length === 0 && <p className="px-2 py-3 text-[12.5px] text-[var(--muted)]">No scenes yet. Start a line with INT. or EXT., or press Ctrl/⌘ + 1.</p>}

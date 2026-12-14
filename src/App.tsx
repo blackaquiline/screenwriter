@@ -844,6 +844,7 @@ export default function App() {
         includeTitlePage: includeTitle,
         sceneNumbers: script.settings.sceneNumbers,
         clean: script.settings.exportClean,
+        boldSceneHeadings: !!script.settings.boldSceneHeadings,
       })
       await download(`${safeName(script.titlePage.title)}.pdf`, blob)
       markExported(script.id)
@@ -1260,6 +1261,8 @@ export default function App() {
               currentScene={currentScene}
               sceneNumbers={script.settings.sceneNumbers}
               onToggleNumbers={(v) => updateSettings({ sceneNumbers: v })}
+              boldHeadings={!!script.settings.boldSceneHeadings}
+              onToggleBold={(v) => updateSettings({ boldSceneHeadings: v })}
               onJump={(i) => scrollToBlock(scenes[i].index)}
               onMove={moveScene}
               onStash={stashScene}
@@ -1303,7 +1306,7 @@ export default function App() {
             </div>
           )}
           <div className={`flex gap-4 px-6 py-10 ${hideTags ? 'hide-tags' : ''}`} style={{ justifyContent: 'safe center' }}>
-            <div className="paper" ref={paperRef} onMouseDown={(e) => {
+            <div className={`paper ${script.settings.boldSceneHeadings ? 'bold-scenes' : ''}`} ref={paperRef} onMouseDown={(e) => {
               // Clicking the page margin focuses the editor.
               if (e.target === e.currentTarget) {
                 e.preventDefault()

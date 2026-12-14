@@ -26,6 +26,7 @@ export function ExportModal({
       <div className="space-y-1">
         <Toggle on={includeTitle} onChange={setIncludeTitle} label="Include title page" />
         <Toggle on={settings.sceneNumbers} onChange={(v) => onSettings({ sceneNumbers: v })} label="Scene numbers" />
+        <Toggle on={!!settings.boldSceneHeadings} onChange={(v) => onSettings({ boldSceneHeadings: v })} label="Bold scene headings" hint="PDF and on screen" />
         <Toggle
           on={settings.exportClean}
           onChange={(v) => onSettings({ exportClean: v })}

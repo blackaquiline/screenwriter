@@ -334,6 +334,7 @@ function ExportScriptModal({ script, download, onClose }: { script: Script; down
   const [includeTitle, setIncludeTitle] = useState(true)
   const [sceneNumbers, setSceneNumbers] = useState(script.settings.sceneNumbers)
   const [clean, setClean] = useState(script.settings.exportClean)
+  const [boldScenes, setBoldScenes] = useState(!!script.settings.boldSceneHeadings)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const blocks = useMemo(() => jsonToBlocks(script.content), [script])
@@ -356,7 +357,7 @@ function ExportScriptModal({ script, download, onClose }: { script: Script; down
     run(async () => {
       const { buildPdf } = await loadPdf()
       const colored = applyCastColors(blocks, { cast: script.cast, autoColor: script.settings.autoColor, autoColorInText: script.settings.autoColorInText })
-      const blob = await buildPdf(clean ? stripColors(colored) : colored, { titlePage: script.titlePage, cover: script.cover ? coverFor(script) : undefined, includeTitlePage: includeTitle, sceneNumbers, clean })
+      const blob = await buildPdf(clean ? stripColors(colored) : colored, { titlePage: script.titlePage, cover: script.cover ? coverFor(script) : undefined, includeTitlePage: includeTitle, sceneNumbers, clean, boldSceneHeadings: boldScenes })
       await download(`${name}.pdf`, blob)
     })
   const fdx = () => run(() => download(`${name}.fdx`, new Blob([exportFdx(blocks, script.titlePage, sceneNumbers)], { type: 'application/xml' })))
@@ -368,6 +369,7 @@ function ExportScriptModal({ script, download, onClose }: { script: Script; down
       <div className="space-y-1">
         <Toggle on={includeTitle} onChange={setIncludeTitle} label="Include title page" hint="PDF only" />
         <Toggle on={sceneNumbers} onChange={setSceneNumbers} label="Scene numbers" />
+        <Toggle on={boldScenes} onChange={setBoldScenes} label="Bold scene headings" hint="PDF only" />
         <Toggle on={clean} onChange={setClean} label="Print/Export Clean" hint="On: plain black text. Off: keep your text colors, highlights and character colors." />
       </div>
       <div className="mt-5 grid grid-cols-3 gap-2">
