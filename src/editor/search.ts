@@ -43,6 +43,9 @@ export const searchKey = new PluginKey<SearchState>('screenplaySearch')
 const MAX_MATCHES = 5000
 const WORD = 'A-Za-z0-9_\\u00C0-\\u024F\\u0400-\\u04FF'
 
+const SPACE_CHARS = /[ \t\u00A0\u2000-\u200A\u202F\u205F\u3000]/g
+const ANY_SPACE = '[ \\t\\n\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]'
+
 export const EMPTY_QUERY: SearchQuery = {
   find: '',
   matchCase: false,
@@ -56,7 +59,9 @@ export const EMPTY_QUERY: SearchQuery = {
 /** Build the RegExp for a query. Throws on an invalid regular expression. */
 export function buildRegExp(q: SearchQuery): RegExp | null {
   if (!q.find) return null
-  let source = q.regex ? q.find : q.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // In plain mode a typed space also matches the other spaces a script can hold: non-breaking
+  // spaces from pasted or imported text, tabs, and a line break inside the same element.
+  let source = q.regex ? q.find : q.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(SPACE_CHARS, ANY_SPACE)
   if (q.wholeWord) source = `(?<![${WORD}])(?:${source})(?![${WORD}])`
   return new RegExp(source, q.matchCase ? 'g' : 'gi')
 }
@@ -142,7 +147,12 @@ export function matchCasing(source: string, repl: string): string {
   if (letters === letters.toLowerCase()) return repl.toLowerCase()
   const first = letters[0]
   const rest = letters.slice(1)
-  if (first === first.toUpperCase() && rest === rest.toLowerCase()) return repl.charAt(0).toUpperCase() + repl.slice(1).toLowerCase()
+  if (first === first.toUpperCase() && rest === rest.toLowerCase()) {
+    // Capitalise the first letter, even when the replacement starts with a space.
+    const lower = repl.toLowerCase()
+    const i = lower.search(/\p{L}/u)
+    return i < 0 ? lower : lower.slice(0, i) + lower.charAt(i).toUpperCase() + lower.slice(i + 1)
+  }
   return repl
 }
 

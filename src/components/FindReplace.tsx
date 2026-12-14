@@ -132,6 +132,16 @@ export function FindReplace({
         ? `${s.current + 1} of ${s.matches.length}${s.capped ? '+' : ''}`
         : 'No results'
 
+  // Spaces at the ends of a field are easy to miss, and they change what matches, so say so.
+  const ends = (v: string) => {
+    const lead = /^\s/.test(v)
+    const trail = /\s$/.test(v)
+    return lead && trail ? 'start and end' : lead ? 'start' : trail ? 'end' : ''
+  }
+  const findEnds = query.find.trim() ? ends(query.find) : ''
+  const replaceEnds = showReplace && replace.trim() ? ends(replace) : ''
+  const edgeSpaces = [findEnds && `Find has a space at the ${findEnds}.`, replaceEnds && `Replace has a space at the ${replaceEnds}.`].filter(Boolean).join(' ')
+
   const optBtn = (on: boolean, label: string, onClick: () => void, icon: React.ReactNode) => (
     <button type="button" className={`ui-icon-btn !h-6 !w-6 ${on ? 'active' : ''}`} title={label} aria-label={label} aria-pressed={on} onClick={onClick}>
       {icon}
@@ -210,6 +220,8 @@ export function FindReplace({
               <X size={14} />
             </button>
           </div>
+
+          {edgeSpaces && <p className="px-1 text-[11.5px] text-[var(--muted)]">{edgeSpaces}</p>}
 
           {showReplace && (
             <div className="flex items-center gap-1">
