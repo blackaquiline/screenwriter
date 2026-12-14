@@ -193,12 +193,11 @@ export function findDualPairs(blocks: Block[]): { left: number; right: number; e
  * Which character cues get an automatic "(CONT'D)": the same character spoke the
  * previous speech and only other elements (action, a shot, a transition) sit in
  * between. Names are compared without extensions, so "LEO (V.O.)" continues "LEO".
- * A scene heading starts fresh, cues that already say CONT'D are left alone, and
- * the right half of dual dialogue never gets one (the left half follows the usual rule).
+ * A scene heading starts fresh and cues that already say CONT'D are left alone.
+ * Dual dialogue makes no difference: each cue follows the same rule.
  */
 export function autoContd(blocks: Block[]): boolean[] {
   const out: boolean[] = new Array(blocks.length).fill(false)
-  const rights = new Set(findDualPairs(blocks).map((p) => p.right))
   let last = ''
   let gap = false
   blocks.forEach((b, i) => {
@@ -211,10 +210,9 @@ export function autoContd(blocks: Block[]): boolean[] {
       const text = blockText(b)
       const name = characterName(text)
       if (!name) return
-      const dual = rights.has(i) || /\^\s*$/.test(text)
       const typed = /\(\s*CONT['’]?D\.?\s*\)/i.test(text)
-      if (name === last && gap && !dual && !typed) out[i] = true
-      last = dual ? '' : name
+      if (name === last && gap && !typed) out[i] = true
+      last = name
       gap = false
       return
     }
