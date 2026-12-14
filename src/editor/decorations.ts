@@ -17,6 +17,8 @@ export const layoutKey = new PluginKey<LayoutState>('screenplayLayout')
 
 const LINE_PT = 12
 
+const DUAL_HINTS: Partial<Record<Block['type'], string>> = { character: 'CHARACTER', dialogue: 'Dialogue', parenthetical: '(parenthetical)' }
+
 function pageBreakWidget(info: PageBreakInfo, indentChars: number): HTMLElement {
   const el = document.createElement('span')
   el.className = 'page-break'
@@ -126,9 +128,13 @@ function build(state: EditorState): LayoutState {
       const style: string[] = []
       if (k === pr.right) style.push(`margin-top:-${pr.leftLines * LINE_PT}pt`)
       if (k === pr.end - 1 && pr.leftLines > pr.rightLines) style.push(`padding-bottom:${(pr.leftLines - pr.rightLines) * LINE_PT}pt`)
+      // Empty parts of Dual Dialogue show what goes there, so both sides are easy to find.
+      const empty = doc.child(k).content.size === 0
+      const hint = empty ? DUAL_HINTS[blocks[k].type] : undefined
       decos.push(
         Decoration.node(pos, pos + doc.child(k).nodeSize, {
-          class: `dual ${right ? 'dual-right' : 'dual-left'}`,
+          class: `dual ${right ? 'dual-right' : 'dual-left'}${hint ? ' is-empty' : ''}`,
+          ...(hint ? { 'data-placeholder': hint } : {}),
           ...(style.length ? { style: style.join(';') } : {}),
         }),
       )

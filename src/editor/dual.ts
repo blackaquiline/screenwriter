@@ -1,81 +1,93 @@
 import type { Editor } from '@tiptap/core'
+import type { EditorState } from '@tiptap/pm/state'
+import { TextSelection } from '@tiptap/pm/state'
 import { docToBlocks } from '../lib/docModel'
-import { blockText, characterName, findDualPairs, speechCue, speechEnd } from '../lib/layout'
-import type { Block } from '../lib/types'
+import { findDualPairs, speechCue, speechEnd, type DualPair } from '../lib/layout'
 
 /**
- * What the right-click menu can do about dual dialogue for the speech at a block:
- * split an existing pair, pair it with the speech before it (preferred, it goes on the
- * right), or pair it with the speech after it. Empty lines between the two speeches
- * don't count as being in the way; they're removed when the pair is made.
- * When nothing can be paired, `reason` says why, in words for the menu.
+ * Dual Dialogue is its own element: two characters speaking at the same time, side by
+ * side. Underneath it is two speeches (name + dialogue each) with the second name
+ * marked `dual`, so printing, exports and imports all understand it.
  */
-export type DualAction =
-  | { kind: 'remove'; cuePos: number; names: [string, string] }
-  | { kind: 'make'; cuePos: number; names: [string, string]; emptyBlocks: number[] }
-  | { kind: 'none'; reason: string }
+export const DUAL_LABEL = 'Dual Dialogue'
+export const DUAL_SHORTCUT = 8
 
-const isEmpty = (b: Block) => b.type !== 'character' && !blockText(b).trim()
-
-export function dualActionAt(editor: Editor, blockIndex: number): DualAction | null {
-  const { blocks, positions } = docToBlocks(editor.state.doc)
-  const cue = speechCue(blocks, blockIndex)
-  if (cue < 0) return null
-  const name = (i: number) => characterName(blockText(blocks[i])) || 'UNNAMED'
-  const pairs = findDualPairs(blocks)
-  const pairOf = (i: number) => pairs.find((p) => p.left === i || p.right === i)
-
-  const mine = pairOf(cue)
-  if (mine) return { kind: 'remove', cuePos: positions[mine.right], names: [name(mine.left), name(mine.right)] }
-
-  const reasons: string[] = []
-
-  // The speech before: skip empty lines, stop at anything else.
-  let k = cue - 1
-  while (k >= 0 && isEmpty(blocks[k])) k--
-  const prev = k >= 0 ? speechCue(blocks, k) : -1
-  if (prev >= 0) {
-    const p = pairOf(prev)
-    if (!p) return { kind: 'make', cuePos: positions[cue], names: [name(prev), name(cue)], emptyBlocks: range(k + 1, cue) }
-    reasons.push(`${name(prev)}'s speech above is already dual dialogue with ${name(p.left === prev ? p.right : p.left)}.`)
-  } else if (k >= 0 && blocks[k].type !== 'scene') {
-    reasons.push(`To pair with the speech above, remove the ${blocks[k].type === 'action' ? 'action' : blocks[k].type} line between them first.`)
-  }
-
-  // The speech after.
-  const end = speechEnd(blocks, cue)
-  let n = end
-  while (n < blocks.length && isEmpty(blocks[n])) n++
-  if (blocks[n]?.type === 'character') {
-    if (!pairOf(n)) return { kind: 'make', cuePos: positions[n], names: [name(cue), name(n)], emptyBlocks: range(end, n) }
-    if (!reasons.length) reasons.push(`${name(n)}'s speech below is already dual dialogue.`)
-  }
-
-  return {
-    kind: 'none',
-    reason: reasons[0] ?? 'Dual dialogue needs two characters speaking back to back. Write the other speech right before or after this one.',
-  }
+export function dualPairAt(state: EditorState, blockIndex: number): Omit<DualPair, 'leftLines' | 'rightLines'> | null {
+  const { blocks } = docToBlocks(state.doc)
+  return findDualPairs(blocks).find((p) => blockIndex >= p.left && blockIndex < p.end) ?? null
 }
 
-function range(from: number, to: number): number[] {
-  const out: number[] = []
-  for (let i = from; i < to; i++) out.push(i)
-  return out
+export function inDualDialogue(editor: Editor): boolean {
+  const { $from } = editor.state.selection
+  if ($from.depth < 1) return false
+  return !!dualPairAt(editor.state, $from.index(0))
 }
 
-/** Mark (or unmark) the cue at `pos` as the right half of dual dialogue. One undo step. */
-export function setDual(editor: Editor, action: Exclude<DualAction, { kind: 'none' }>) {
-  const { state } = editor
-  const node = state.doc.nodeAt(action.cuePos)
-  if (!node || node.attrs.type !== 'character') return
-  let tr = state.tr.setNodeMarkup(action.cuePos, undefined, { ...node.attrs, dual: action.kind === 'make' })
-  if (action.kind === 'make' && action.emptyBlocks.length) {
-    // Drop the empty lines between the two speeches, last first so positions stay valid.
-    const { positions } = docToBlocks(state.doc)
-    for (const i of [...action.emptyBlocks].reverse()) {
-      const pos = positions[i]
-      tr = tr.delete(tr.mapping.map(pos), tr.mapping.map(pos + state.doc.child(i).nodeSize))
-    }
+/**
+ * Choose the Dual Dialogue element at the cursor:
+ * - inside dual dialogue: turn it back into two ordinary speeches, one after the other;
+ * - inside a speech: that speech becomes the left side, with an empty right side to type into;
+ * - anywhere else: a new, empty Dual Dialogue (on this line if it's empty, else after it).
+ */
+export function toggleDualDialogue(editor: Editor): boolean {
+  const { state, view } = editor
+  const { $from } = state.selection
+  if ($from.depth < 1) return false
+  const index = $from.index(0)
+  const { blocks, positions } = docToBlocks(state.doc)
+  const schema = state.schema
+  const block = (type: string, dual = false) => schema.nodes.block.create({ type, dual })
+
+  const pair = findDualPairs(blocks).find((p) => index >= p.left && index < p.end)
+  if (pair) {
+    const node = state.doc.child(pair.right)
+    view.dispatch(state.tr.setNodeMarkup(positions[pair.right], undefined, { ...node.attrs, dual: false }).scrollIntoView())
+    return true
   }
-  editor.view.dispatch(tr.scrollIntoView())
+
+  const cue = speechCue(blocks, index)
+  if (cue >= 0) {
+    const end = speechEnd(blocks, cue)
+    const at = end < blocks.length ? positions[end] : state.doc.content.size
+    const tr = state.tr.insert(at, [block('character', true), block('dialogue')])
+    tr.setSelection(TextSelection.create(tr.doc, at + 1))
+    view.dispatch(tr.scrollIntoView())
+    return true
+  }
+
+  const here = state.doc.child(index)
+  const nodes = [block('character'), block('dialogue'), block('character', true), block('dialogue')]
+  const start = positions[index]
+  const tr = here.content.size === 0 ? state.tr.replaceWith(start, start + here.nodeSize, nodes) : state.tr.insert(start + here.nodeSize, nodes)
+  const at = here.content.size === 0 ? start : start + here.nodeSize
+  tr.setSelection(TextSelection.create(tr.doc, at + 1))
+  view.dispatch(tr.scrollIntoView())
+  return true
+}
+
+/**
+ * Enter inside Dual Dialogue moves through it: left name, left dialogue, right name,
+ * right dialogue, then a new action line after it. Returns false to let normal Enter run.
+ */
+export function dualEnter(editor: Editor): boolean {
+  const { state, view } = editor
+  const { $from, empty } = state.selection
+  if (!empty || $from.depth < 1) return false
+  const node = $from.parent
+  const atEnd = $from.parentOffset === node.content.size
+  if (!atEnd) return false
+  const index = $from.index(0)
+  const pair = dualPairAt(state, index)
+  if (!pair) return false
+  const { positions } = docToBlocks(state.doc)
+  if (index + 1 < pair.end) {
+    const next = state.doc.child(index + 1)
+    view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, positions[index + 1] + 1 + next.content.size)).scrollIntoView())
+    return true
+  }
+  const at = positions[index] + node.nodeSize
+  const tr = state.tr.insert(at, state.schema.nodes.block.create({ type: 'action' }))
+  tr.setSelection(TextSelection.create(tr.doc, at + 1))
+  view.dispatch(tr.scrollIntoView())
+  return true
 }
