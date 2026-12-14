@@ -11,8 +11,8 @@ export const ELEMENT_ORDER: ElementType[] = [
   'scene',
   'action',
   'character',
-  'parenthetical',
   'dialogue',
+  'parenthetical',
   'transition',
   'shot',
 ]

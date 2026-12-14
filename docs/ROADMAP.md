@@ -33,7 +33,7 @@ docs/ROADMAP.md           This file
 
 ## Phase 1 (built)
 - Screenplay elements: Scene Heading, Action, Character, Parenthetical, Dialogue, Transition, Shot, with industry margins in Courier Prime 12pt
-- Keyboard flow: Enter advances (Character to Dialogue, Scene to Action...), Enter on an empty line switches element, Tab / Shift+Tab cycle, Ctrl/Cmd+1-7 and Alt+1-7 set elements, "(" starts a parenthetical, typing "int." makes a scene heading
+- Keyboard flow: Enter advances (Character to Dialogue, Scene to Action...), Enter on an empty line switches element, Tab / Shift+Tab cycle, Ctrl/Cmd+1-7 and Alt+1-7 set elements (4 is Dialogue, 5 is Parenthetical), "(" starts a parenthetical, typing "int." makes a scene heading
 - Autocomplete for INT./EXT., known locations, times of day, and existing cast names
 - Live pagination (54 lines per page) with (MORE) / (CONT'D) dialogue splits, scene headings kept with what follows, page numbers
 - Scene Navigator with page and length in eighths, click to jump, drag to reorder; optional scene numbers
