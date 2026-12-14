@@ -3,6 +3,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import {
   BookOpen,
   CaseUpper,
+  Columns2,
   Bold,
   Check,
   ChevronRight,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { altPreview, altsOf, clearAlts, saveAlt, swapAlt } from '../editor/alts'
+import { dualActionAt, setDual } from '../editor/dual'
 import { characterName } from '../lib/layout'
 import { ELEMENT_LABELS, ELEMENT_ORDER, type ElementType } from '../lib/types'
 import { MOD, isMac } from './Modals'
@@ -299,6 +301,7 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
   const allWords = [...synonyms, ...related]
   const quick = allWords.slice(0, 5)
   const canSpeak = typeof speechSynthesis !== 'undefined'
+  const dual = dualActionAt(editor, t.blockIndex)
 
   const replaceWord = (w: string) =>
     run(() => {
@@ -498,6 +501,20 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
         {subRow({ id: 'element', icon: <Shapes size={14} />, label: 'Change element' })}
         {subRow({ id: 'alts', icon: <GitBranch size={14} />, label: alts.length ? `Alts (${alts.length})` : 'Alts' })}
         {subRow({ id: 'format', icon: <Type size={14} />, label: 'Formatting' })}
+        {dual &&
+          item({
+            id: 'dual',
+            icon: <Columns2 size={14} />,
+            label: dual.kind === 'remove' ? 'Remove dual dialogue' : 'Make dual dialogue',
+            disabled: dual.kind === 'none',
+            title:
+              dual.kind === 'remove'
+                ? `Puts ${dual.names[0]} and ${dual.names[1]} back one after the other`
+                : dual.kind === 'make'
+                  ? `Puts ${dual.names[0]} and ${dual.names[1]} side by side, speaking at the same time`
+                  : "Needs another character's speech right before or after this one",
+            onClick: () => run(() => dual.kind !== 'none' && setDual(editor, dual.cuePos, dual.kind === 'make')),
+          })}
         {divider}
         {item({
           id: 'read',

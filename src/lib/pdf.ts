@@ -3,7 +3,7 @@ import regularUrl from '../assets/fonts/CourierPrime-Regular.ttf?inline'
 import boldUrl from '../assets/fonts/CourierPrime-Bold.ttf?inline'
 import italicUrl from '../assets/fonts/CourierPrime-Italic.ttf?inline'
 import boldItalicUrl from '../assets/fonts/CourierPrime-BoldItalic.ttf?inline'
-import { paginate } from './layout'
+import { paginate, type PageLine } from './layout'
 import { coverHasContent, coverTextHtml, PAGE_H_IN, PAGE_W_IN, PX_PER_IN } from './cover'
 import { ELEMENT_SPECS, PAGE, type Block, type CoverDesign, type TitlePage } from './types'
 
@@ -319,18 +319,10 @@ export async function buildPdf(blocks: Block[], opts: PdfOptions): Promise<Blob>
     doc.setTextColor(0, 0, 0)
     if (p > 0) doc.text(`${p + 1}.`, rightEdge, 0.5 * PT, { align: 'right', baseline: 'top' })
 
-    lines.forEach((line, li) => {
-      const y = top + li * LINE
+    const drawLine = (line: PageLine, y: number) => {
       const spec = ELEMENT_SPECS[line.type]
       const len = line.runs.reduce((n, r) => n + r.text.length, 0)
-      let x = spec.align === 'right' ? rightEdge - len * CHAR : left + spec.indent * CHAR
-
-      if (line.sceneNumber && opts.sceneNumbers) {
-        doc.setFont(FONT, 'normal')
-        doc.setTextColor(0, 0, 0)
-        doc.text(`${line.sceneNumber}`, left - 0.5 * PT, y, { baseline: 'top', align: 'right' })
-        doc.text(`${line.sceneNumber}`, rightEdge + 0.25 * PT, y, { baseline: 'top' })
-      }
+      let x = spec.align === 'right' && line.indent === undefined ? rightEdge - len * CHAR : left + (line.indent ?? spec.indent) * CHAR
 
       for (const run of line.runs) {
         const w = run.text.length * CHAR
@@ -353,6 +345,18 @@ export async function buildPdf(blocks: Block[], opts: PdfOptions): Promise<Blob>
         }
         x += w
       }
+    }
+
+    lines.forEach((line, li) => {
+      const y = top + li * LINE
+      if (line.sceneNumber && opts.sceneNumbers) {
+        doc.setFont(FONT, 'normal')
+        doc.setTextColor(0, 0, 0)
+        doc.text(`${line.sceneNumber}`, left - 0.5 * PT, y, { baseline: 'top', align: 'right' })
+        doc.text(`${line.sceneNumber}`, rightEdge + 0.25 * PT, y, { baseline: 'top' })
+      }
+      drawLine(line, y)
+      if (line.pair) drawLine(line.pair, y)
     })
   })
 

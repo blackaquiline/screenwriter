@@ -49,6 +49,18 @@ export const ELEMENT_SPECS: Record<ElementType, ElementSpec> = {
   shot: { indent: 0, width: 60, spaceBefore: 1, upper: true, align: 'left' },
 }
 
+/**
+ * Dual dialogue: two speeches side by side. The 6in text area splits into two
+ * columns; indents here are from the start of the column. The right column starts
+ * DUAL_RIGHT_COLUMN characters in from the left margin.
+ */
+export const DUAL_SPECS: Partial<Record<ElementType, { indent: number; width: number }>> = {
+  character: { indent: 6, width: 24 },
+  parenthetical: { indent: 3, width: 22 },
+  dialogue: { indent: 0, width: 28 },
+}
+export const DUAL_RIGHT_COLUMN = 31
+
 export const PAGE = {
   widthIn: 8.5,
   heightIn: 11,
@@ -75,6 +87,8 @@ export interface Run extends RunStyle {
 export interface Block {
   type: ElementType
   runs: Run[]
+  /** On a character cue: this speech sits beside the speech right before it (dual dialogue). */
+  dual?: boolean
 }
 
 export interface TitlePage {
