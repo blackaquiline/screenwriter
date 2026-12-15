@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
 import { Archive, Bold, Italic, MessageSquarePlus, Tag, Underline } from 'lucide-react'
 import { useState } from 'react'
+import { isMac } from './Modals'
 import { BREAKDOWN_CATEGORIES, HIGHLIGHT_COLORS, TEXT_COLORS } from '../lib/types'
 
 /** Minimal toolbar that floats above any text selection. */
@@ -22,7 +23,7 @@ export function FloatingToolbar({ editor, onStash, onComment }: { editor: Editor
         <button className={btn(editor.isActive('italic'))} onClick={() => editor.chain().focus().toggleItalic().run()} title="Italic">
           <Italic size={15} />
         </button>
-        <button className={btn(editor.isActive('underline'))} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Underline">
+        <button className={btn(editor.isActive('underline'))} onClick={() => editor.chain().focus().toggleUnderline().run()} title={`Underline (${isMac ? '⇧⌘U' : 'Shift+Ctrl+U'})`}>
           <Underline size={15} />
         </button>
         <div className="mx-1 h-5 w-px bg-[var(--border)]" />

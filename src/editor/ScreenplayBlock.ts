@@ -209,9 +209,13 @@ export const ScreenplayKeymap = Extension.create({
       },
       'Shift-Enter': () => ed().commands.setHardBreak(),
       // Ctrl+U / Cmd+U: word at the cursor (or the selection) to UPPERCASE.
-      // This replaces the Underline extension's Mod-U; underline stays in the right-click menu.
+      // This replaces the Underline extension's Mod-U; underline moves to Shift+Ctrl/Cmd+U below.
       'Mod-u': () => uppercaseAtCursor(ed()),
       'Mod-U': () => uppercaseAtCursor(ed()),
+      // Shift+Ctrl+U / Shift+Cmd+U: toggle underline. Listed before ProseMirror would fall back
+      // to the unshifted Mod-U above, so the shifted key never uppercases.
+      'Mod-Shift-u': () => ed().commands.toggleUnderline(),
+      'Mod-Shift-U': () => ed().commands.toggleUnderline(),
       Tab: () => {
         const s = sug()
         if (s?.active && s.items.length) return acceptSuggestion(ed().view)
