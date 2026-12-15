@@ -75,7 +75,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     [`${MOD} + + / -`, 'Zoom the page in / out (50% to 200%). The zoom menu in the status bar also has Fit to width'],
     [`${MOD} + 0`, 'Reset the page zoom to 100%'],
     [`${MOD} + ${isMac ? 'Option' : 'Alt'} + M`, 'Comment on the selected text'],
-    ['Right-click a word', 'Synonyms, element, alts, formatting, read aloud, beat, comment, scene numbers'],
+    ['Right-click a word', 'Synonyms, element, alts, formatting, read aloud, beat, comment, left-off mark, markers, scene numbers'],
     ['Thesaurus tab', 'Click a word in the script for every WordHippo synonym. Click a synonym to use it'],
     ['Shift + right-click', "The browser's own menu, with spelling suggestions"],
   ]

@@ -118,6 +118,20 @@ export const ScreenplayBlock = Node.create({
         parseHTML: () => null,
         renderHTML: (attrs) => (Array.isArray(attrs.alts) && attrs.alts.length ? { 'data-alts': String(attrs.alts.length) } : {}),
       },
+      /** The "left off here" mark (see editor/bookmarks.ts). Not copied by splits or pastes. */
+      leftOff: {
+        default: false,
+        keepOnSplit: false,
+        parseHTML: () => false,
+        renderHTML: () => ({}),
+      },
+      /** A named marker, { id, name } (see editor/bookmarks.ts). Not copied by splits or pastes. */
+      marker: {
+        default: null,
+        keepOnSplit: false,
+        parseHTML: () => null,
+        renderHTML: () => ({}),
+      },
     }
   },
 
