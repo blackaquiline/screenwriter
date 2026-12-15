@@ -39,7 +39,7 @@ docs/ROADMAP.md           This file
 - Scene Navigator with page and length in eighths, click to jump, drag to reorder; optional scene numbers
 - Focus mode, writing sprint timer, daily page goal
 - Floating selection toolbar: bold, italic, underline, 8 text colors, 6 highlighters, resets
-- Cast panel: auto-detected characters, per-character text color and highlight, "Auto-Color Character Names" toggle, optional coloring inside action and dialogue, "Print/Export Clean" toggle
+- Cast panel: auto-detected characters, per-character text color and highlight, named groups (saved with the script), multi-select to change colors, emoji and group in bulk, "Auto-Color Character Names" toggle, optional coloring inside action and dialogue, "Print/Export Clean" toggle
 - Export: PDF (title page, scene numbers, colored or clean) and Fountain; Import: Fountain
 - Light, dark and sepia themes; multiple scripts saved on the device
 
