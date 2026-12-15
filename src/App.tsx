@@ -431,6 +431,22 @@ export default function App() {
     },
     [updateScript],
   )
+  /**
+   * Change several characters' colors or emoji at once. Only the keys present in
+   * `patch` change; a key set to undefined clears that setting.
+   */
+  const setCastColors = useCallback(
+    (names: string[], patch: Partial<CastColor>) => {
+      const cast = { ...scriptRef.current.cast }
+      for (const name of names) {
+        const c = { ...cast[name], ...patch }
+        if (!c.color && !c.bg && !c.emoji) delete cast[name]
+        else cast[name] = { ...(c.color && { color: c.color }), ...(c.bg && { bg: c.bg }), ...(c.emoji && { emoji: c.emoji }) }
+      }
+      updateScript({ cast, settings: { ...scriptRef.current.settings, autoColor: true } })
+    },
+    [updateScript],
+  )
 
   /**
    * Rename a character in the script and carry their colors, emoji, place in the custom
@@ -450,7 +466,13 @@ export default function App() {
       const castOrder = cur.castOrder?.includes(oldName) && !cur.castOrder.includes(next) ? cur.castOrder.flatMap((x) => (x === oldName ? [next, x] : [x])) : cur.castOrder
       const voices = cur.voices?.[oldName] && !cur.voices[next] ? { ...cur.voices, [next]: cur.voices[oldName] } : cur.voices
       const notes = renameNoteTitles(cur.notes, 'characters', oldName, newName)
-      updateScript({ cast, castOrder, voices, notes })
+      // The new name joins the old name's group, unless it is already in one.
+      const inGroup = (x: string) => cur.castGroups?.some((g) => g.members.includes(x))
+      const castGroups =
+        inGroup(oldName) && !inGroup(next)
+          ? cur.castGroups!.map((g) => (g.members.includes(oldName) ? { ...g, members: g.members.flatMap((x) => (x === oldName ? [next, x] : [x])) } : g))
+          : cur.castGroups
+      updateScript({ cast, castOrder, castGroups, voices, notes })
       showToast(`Renamed ${oldName} to ${next} in ${n} ${n === 1 ? 'place' : 'places'}. ${MOD}+Z to undo.`)
     },
     [editor, updateScript, showToast],
@@ -1426,7 +1448,10 @@ export default function App() {
                   settings={script.settings}
                   sort={script.castSort ?? 'auto'}
                   order={script.castOrder ?? []}
+                  groups={script.castGroups ?? []}
                   onColor={setCastColor}
+                  onColors={setCastColors}
+                  onGroups={(castGroups) => updateScript({ castGroups })}
                   onRename={renameCast}
                   onSettings={updateSettings}
                   onOrder={(castSort, castOrder) => updateScript(castOrder ? { castSort, castOrder } : { castSort })}

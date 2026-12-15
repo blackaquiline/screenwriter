@@ -145,6 +145,16 @@ export interface CastColor {
   emoji?: string
 }
 
+/** A named group of characters in the cast panel, such as "Family" or "Police". */
+export interface CastGroup {
+  id: string
+  name: string
+  /** Character names in the group. A character is in at most one group. */
+  members: string[]
+  /** Folded shut in the cast panel. */
+  collapsed?: boolean
+}
+
 export interface ScriptSettings {
   sceneNumbers: boolean
   autoColor: boolean
@@ -167,6 +177,8 @@ export interface Script {
   castSort?: 'auto' | 'custom'
   /** Character names in the user's chosen order. */
   castOrder?: string[]
+  /** Cast panel groups, in display order. Characters in no group are listed after them. */
+  castGroups?: CastGroup[]
   board?: BeatBoard
   stash?: StashItem[]
   notes?: StoryNotes

@@ -123,6 +123,7 @@ export function normalizeScript(s: Script): Script {
     notes: { ...defaultNotes(), ...(s.notes ?? {}) },
     comments: s.comments ?? [],
     voices: s.voices ?? {},
+    castGroups: s.castGroups ?? [],
   }
 }
 
