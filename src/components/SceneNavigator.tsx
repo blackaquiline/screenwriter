@@ -3,6 +3,9 @@ import { useState } from 'react'
 import type { LocationEntry } from '../lib/docModel'
 import { Toggle } from './Popover'
 import { RenameField } from './RenameField'
+import { MarkersList } from './MarkersList'
+
+export type NavTab = 'scenes' | 'locations' | 'markers'
 
 export interface SceneItem {
   index: number
@@ -25,6 +28,9 @@ export function SceneNavigator({
   locations,
   onJumpLocation,
   onRenameLocation,
+  tab,
+  onTab,
+  markers,
 }: {
   scenes: SceneItem[]
   currentScene: number
@@ -39,8 +45,12 @@ export function SceneNavigator({
   /** Jump to a block index (the location's first scene). */
   onJumpLocation: (blockIndex: number) => void
   onRenameLocation: (oldName: string, newName: string) => void
+  tab: NavTab
+  onTab: (tab: NavTab) => void
+  /** Props for the Markers tab. */
+  markers: Parameters<typeof MarkersList>[0]
 }) {
-  const [tab, setTab] = useState<'scenes' | 'locations'>('scenes')
+  const setTab = onTab
   const [drag, setDrag] = useState<number | null>(null)
   const [over, setOver] = useState<number | null>(null)
 
@@ -53,13 +63,15 @@ export function SceneNavigator({
   return (
     <div className="flex h-full flex-col">
       <div className="flex gap-1 px-3 pt-3 pb-2" role="tablist" aria-label="Navigator">
-        {(['scenes', 'locations'] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={`ui-btn !h-7 flex-1 justify-center !text-[12.5px] ${tab === t ? 'active' : 'text-[var(--muted)]'}`} onClick={() => setTab(t)}>
-            {t === 'scenes' ? 'Scenes' : `Locations${locations.length ? ` ${locations.length}` : ''}`}
+        {(['scenes', 'locations', 'markers'] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={`ui-btn !h-7 flex-1 justify-center !px-1 !text-[12.5px] ${tab === t ? 'active' : 'text-[var(--muted)]'}`} onClick={() => setTab(t)}>
+            {t === 'scenes' ? 'Scenes' : t === 'locations' ? `Locations${locations.length ? ` ${locations.length}` : ''}` : `Markers${markers.bookmarks.length ? ` ${markers.bookmarks.length}` : ''}`}
           </button>
         ))}
       </div>
-      {tab === 'locations' ? (
+      {tab === 'markers' ? (
+        <MarkersList {...markers} />
+      ) : tab === 'locations' ? (
         <LocationList locations={locations} onJump={onJumpLocation} onRename={onRenameLocation} />
       ) : (
         <>

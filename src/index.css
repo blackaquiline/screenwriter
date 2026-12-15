@@ -813,3 +813,57 @@ body {
     text-decoration: none;
   }
 }
+
+/* ---------- Left-off mark and markers ---------- */
+/* A small flag in the left margin. --sp-ml is the paragraph's indent from the text margin, so every flag lines up. */
+.sp-character { --sp-ml: 2.2in; }
+.sp-parenthetical { --sp-ml: 1.6in; }
+.sp-dialogue { --sp-ml: 1in; }
+.sp.dual-left.sp-character { --sp-ml: 0.6in; }
+.sp.dual-left.sp-parenthetical { --sp-ml: 0.3in; }
+.sp.dual-left.sp-dialogue { --sp-ml: 0in; }
+.sp.dual-right.sp-character { --sp-ml: 3.7in; }
+.sp.dual-right.sp-parenthetical { --sp-ml: 3.4in; }
+.sp.dual-right.sp-dialogue { --sp-ml: 3.1in; }
+.sp-flag {
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--sp-ml, 0in) - 1.38in);
+  max-width: 0.68in;
+  height: 12pt;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px 0 4px;
+  border-radius: 3px 0 0 3px;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 12pt;
+  text-transform: none;
+  white-space: nowrap !important;
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 4px) 50%, 100% 100%, 0 100%);
+  padding-right: 8px;
+}
+.sp-flag > span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap !important;
+}
+.sp-flag-leftoff {
+  background: var(--accent);
+  color: #fff;
+}
+.sp-flag-marker {
+  background: #f5b83d;
+  color: #3b2a05;
+}
+/* Never on paper or in print. */
+@media print {
+  .sp-flag { display: none; }
+}
+

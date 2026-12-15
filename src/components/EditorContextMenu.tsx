@@ -23,8 +23,12 @@ import {
   BookPlus,
   EyeOff,
   SpellCheck,
+  Bookmark,
+  BookmarkX,
+  Flag,
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { clearLeftOff, hasLeftOff, markerAt, removeMarker, setLeftOff } from '../editor/bookmarks'
 import { altPreview, altsOf, clearAlts, saveAlt, swapAlt } from '../editor/alts'
 import { DUAL_LABEL, DUAL_SHORTCUT, dualPairAt, toggleDualDialogue } from '../editor/dual'
 import { characterName } from '../lib/layout'
@@ -116,6 +120,8 @@ interface Props {
   onToast: (msg: string) => void
   /** "Ignore" a word or grammar issue in this script. */
   onIgnore: (key: string) => void
+  /** Add a named marker on the paragraph at blockPos (and let the user name it). */
+  onAddMarker: (blockPos: number) => void
 }
 
 const ALT = isMac ? '⌥' : 'Alt'
@@ -128,7 +134,7 @@ const key = (...k: string[]) => k.join(isMac ? '' : '+')
  * issue (blue underline) gets its explanation and fix.
  * Shift + right-click (or a second right-click while it's open) shows the browser's own menu.
  */
-export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneNumbers, onComment, onAddBeat, onToast, onIgnore }: Props) {
+export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneNumbers, onComment, onAddBeat, onToast, onIgnore, onAddMarker }: Props) {
   const [t, setT] = useState<Target | null>(null)
   const [syn, setSyn] = useState<{ status: 'loading' | 'ready' | 'error'; data?: Lookup }>({ status: 'loading' })
   const [sugs, setSugs] = useState<{ status: 'loading' | 'ready'; list: string[] }>({ status: 'loading', list: [] })
@@ -534,6 +540,12 @@ export function EditorContextMenu({ editor, sceneNumbers, voices, onToggleSceneN
               onComment()
             })
            })}
+        {hasLeftOff(editor, t.blockPos + 1)
+          ? item({ id: 'leftoff', icon: <BookmarkX size={14} />, label: 'Remove left-off mark', onClick: () => run(() => clearLeftOff(editor)) })
+          : item({ id: 'leftoff', icon: <Bookmark size={14} />, label: 'Mark where I left off', title: 'Opens the script here next time', onClick: () => run(() => (setLeftOff(editor, t.blockPos + 1), onToast('Marked where you left off. The script opens here next time.'))) })}
+        {markerAt(editor, t.blockPos + 1)
+          ? item({ id: 'marker', icon: <Flag size={14} />, label: 'Remove marker', title: markerAt(editor, t.blockPos + 1)!.name, onClick: () => run(() => removeMarker(editor, markerAt(editor, t.blockPos + 1)!.id)) })
+          : item({ id: 'marker', icon: <Flag size={14} />, label: 'Add marker', title: 'A named point you can jump or link to', onClick: () => run(() => onAddMarker(t.blockPos)) })}
         {item({ id: 'Scene numbers', icon: <Hash size={14} />, label: 'Scene numbers', checked: sceneNumbers, title: 'Show scene numbers in the margins, PDF and exports', onClick: () => run(() => onToggleSceneNumbers(!sceneNumbers)) })}
         {divider}
         <div className="flex items-center gap-1.5 px-2.5 pt-0.5 pb-1 text-[11px] text-[var(--faint)]">

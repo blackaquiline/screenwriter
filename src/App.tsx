@@ -41,6 +41,8 @@ import {
   Coffee,
   Search,
   SpellCheck,
+  ArrowUp,
+  Bookmark,
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BeatBoard, orderByActs, syncCardsToScript, type BoardScene } from './components/BeatBoard'
@@ -67,7 +69,7 @@ import { coverFor } from './lib/cover'
 import { Popover } from './components/Popover'
 import { ScriptsHome } from './components/ScriptsHome'
 import { DailyGoal, SprintTimer } from './components/Productivity'
-import { SceneNavigator, type SceneItem } from './components/SceneNavigator'
+import { SceneNavigator, type NavTab, type SceneItem } from './components/SceneNavigator'
 import { SuggestionMenu } from './components/SuggestionMenu'
 import { bridge, REFRESH_META } from './editor/bridge'
 import { layoutKey } from './editor/decorations'
@@ -85,6 +87,7 @@ import { loadPdf, pdfErrorMessage, preloadPdf } from './lib/pdfLoader'
 import * as gdrive from './lib/gdrive'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
 import { BreakdownTag, CommentAnchor } from './editor/marks'
+import { addMarker, Bookmarks, goToBookmark, LEFT_OFF_ID, listBookmarks, markerLink, parseMarkerHash, removeMarker, renameMarker, setLeftOff, suggestMarkerName } from './editor/bookmarks'
 import { looksLikeScreenplay, parsePastedScreenplay } from './lib/pasteParser'
 import { blockText } from './lib/layout'
 import {
@@ -161,7 +164,11 @@ function alertFallback(e: unknown) {
 const safeName = (s: string) => (s || 'screenplay').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'screenplay'
 
 export default function App() {
-  const [script, setScript] = useState<Script>(() => loadInitialScript())
+  // A marker link (#marker=<script>.<marker>) opens that script; otherwise the last one.
+  const [script, setScript] = useState<Script>(() => {
+    const h = parseMarkerHash(location.hash)
+    return (h && loadScript(h.scriptId)) || loadInitialScript()
+  })
   const [prefs, setPrefs] = useState<Prefs>(() => {
     const p = loadPrefs()
     // Small screens start with the sidebars tucked away.
@@ -269,6 +276,7 @@ export default function App() {
         ScreenplayLayout,
         BreakdownTag,
         CommentAnchor,
+        Bookmarks,
       ],
       content: script.content as object,
       autofocus: 'end',
@@ -325,6 +333,33 @@ export default function App() {
   useEffect(() => {
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('ensureSceneIds', true).setMeta('addToHistory', false))
   }, [editor])
+
+  /* ---------- Left-off mark and markers ---------- */
+  // When a script opens (including after a refresh), go to a linked marker, else to where the user left off.
+  const pendingMarker = useRef<string | null>(parseMarkerHash(location.hash)?.markerId ?? null)
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return
+    let raf = 0
+    // Wait a frame so the page layout (page breaks) is in place before scrolling.
+    const t = setTimeout(() => {
+      raf = requestAnimationFrame(() => {
+        if (editor.isDestroyed) return
+        const linked = pendingMarker.current
+        pendingMarker.current = null
+        if (linked && goToBookmark(editor, linked, 'auto')) {
+          history.replaceState(null, '', location.pathname + location.search)
+          return
+        }
+        goToBookmark(editor, LEFT_OFF_ID, 'auto')
+      })
+    }, 30)
+    return () => {
+      clearTimeout(t)
+      cancelAnimationFrame(raf)
+    }
+  }, [editor])
+  const [navTab, setNavTab] = useState<NavTab>('scenes')
+  const [editingMarker, setEditingMarker] = useState<string | null>(null)
 
   // Re-render on every transaction (cheap: the heavy lifting happens in the layout plugin).
   useEffect(() => {
@@ -864,6 +899,51 @@ export default function App() {
     saveScript(s)
   }
 
+  // Following a marker link while the app is open: open its script if needed, then jump.
+  useEffect(() => {
+    const onHash = () => {
+      const h = parseMarkerHash(location.hash)
+      if (!h) return
+      if (h.scriptId === scriptRef.current.id) {
+        if (editor && !editor.isDestroyed && goToBookmark(editor, h.markerId)) history.replaceState(null, '', location.pathname + location.search)
+        else showToast('That marker is no longer in this script')
+        return
+      }
+      const s = loadScript(h.scriptId)
+      if (!s) return showToast("That marker's script isn't on this device")
+      pendingMarker.current = h.markerId
+      setScript(s)
+      saveScript(s)
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [editor, showToast])
+
+  const liveDoc = editor && !editor.isDestroyed ? editor.state.doc : null
+  const bookmarks = useMemo(() => (liveDoc ? listBookmarks(liveDoc) : []), [liveDoc])
+  const leftOffMark = bookmarks.find((b) => b.kind === 'leftOff')
+  const markLeftOff = () => {
+    if (!editor) return
+    setLeftOff(editor)
+    showToast('Marked where you left off. The script opens here next time.')
+  }
+  const addMarkerAt = (blockPos?: number) => {
+    if (!editor) return
+    const at = blockPos === undefined ? undefined : blockPos + 1
+    const id = addMarker(editor, suggestMarkerName(editor, at), at)
+    if (!id) return
+    setPrefs((p) => ({ ...p, leftOpen: true }))
+    setNavTab('markers')
+    setEditingMarker(id)
+  }
+  const copyMarkerLink = (id: string) => {
+    const url = markerLink(script.id, id)
+    navigator.clipboard?.writeText(url).then(
+      () => showToast('Link copied. Opening it in this browser jumps to the marker.'),
+      () => showToast(url),
+    )
+  }
+
   const onImport = async (file: File) => {
     const text = await file.text()
     let parsed: { titlePage: Partial<Script['titlePage']>; blocks: ReturnType<typeof importFountain>['blocks'] }
@@ -1347,6 +1427,22 @@ export default function App() {
               locations={locationList}
               onJumpLocation={(i) => scrollToBlock(i)}
               onRenameLocation={renameLoc}
+              tab={navTab}
+              onTab={setNavTab}
+              markers={{
+                bookmarks,
+                editing: editingMarker,
+                onEditing: (id) => {
+                  setEditingMarker(id)
+                  if (!id) editor?.commands.focus()
+                },
+                onJump: (id) => editor && goToBookmark(editor, id),
+                onRename: (id, name) => editor && renameMarker(editor, id, name),
+                onRemove: (id) => editor && removeMarker(editor, id),
+                onCopyLink: copyMarkerLink,
+                onMarkLeftOff: markLeftOff,
+                onAddMarker: () => addMarkerAt(),
+              }}
             />
           </aside>
         )}
@@ -1423,6 +1519,7 @@ export default function App() {
               onAddBeat={addBeat}
               onToast={showToast}
               onIgnore={ignoreIssue}
+              onAddMarker={addMarkerAt}
             />
           )}
         </main>
@@ -1486,6 +1583,18 @@ export default function App() {
         <span>~{pageCount} min</span>
         <span>{scenes.length} scenes</span>
         <span>{words.toLocaleString()} words</span>
+        {leftOffMark && (
+          <button className="flex items-center gap-1 hover:text-[var(--text)]" title="Jump to where you left off" onClick={() => editor && goToBookmark(editor, LEFT_OFF_ID)}>
+            <Bookmark size={12} /> Left off
+          </button>
+        )}
+        <button
+          className="flex items-center gap-1 hover:text-[var(--text)]"
+          title="Back to the top of the script"
+          onClick={() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+        >
+          <ArrowUp size={12} /> Top
+        </button>
         <span className="flex-1" />
         <span>{elementLabel}</span>
         <ZoomControl zoom={prefs.zoom} effective={zoom} onChange={setZoom} />
