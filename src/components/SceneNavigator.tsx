@@ -1,4 +1,4 @@
-import { Archive, GripVertical, Pencil } from 'lucide-react'
+import { Archive, Bookmark, Flag, GripVertical, Pencil } from 'lucide-react'
 import { useState } from 'react'
 import type { LocationEntry } from '../lib/docModel'
 import { Toggle } from './Popover'
@@ -53,6 +53,12 @@ export function SceneNavigator({
   const setTab = onTab
   const [drag, setDrag] = useState<number | null>(null)
   const [over, setOver] = useState<number | null>(null)
+
+  // Markers grouped by the scene they sit in (a scene runs from its heading to the next one).
+  const sceneMarkers = scenes.map((s, i) => {
+    const end = i + 1 < scenes.length ? scenes[i + 1].index : Infinity
+    return markers.bookmarks.filter((b) => b.blockIndex >= s.index && b.blockIndex < end)
+  })
 
   const drop = (target: number) => {
     if (drag !== null && target !== drag && target !== drag + 1) onMove(drag, target)
@@ -119,6 +125,21 @@ export function SceneNavigator({
                     </span>
                   </span>
                 </button>
+                {sceneMarkers[i].length > 0 && (
+                  <div className="flex flex-wrap gap-1 pr-1.5 pb-1.5 pl-[52px]">
+                    {sceneMarkers[i].map((b) => (
+                      <button
+                        key={b.id}
+                        className="flex max-w-full min-w-0 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-1.5 py-0.5 text-[11px] text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"
+                        title={`Jump to ${b.kind === 'leftOff' ? 'where you left off' : `marker ${b.name}`}`}
+                        onClick={() => markers.onJump(b.id)}
+                      >
+                        {b.kind === 'leftOff' ? <Bookmark size={11} className="flex-none text-[var(--accent)]" /> : <Flag size={11} className="flex-none text-[#d99a1e]" />}
+                        <span className="truncate">{b.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <span
                   role="button"
                   tabIndex={0}
