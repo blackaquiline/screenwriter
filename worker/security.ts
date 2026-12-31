@@ -1,13 +1,11 @@
 /**
  * Sign-in security: the key that signs login cookies, limits on password
- * guesses, and the emailed codes that finish a sign-in. Everything here is
- * stored in the CLOUD D1 database, which (unlike KV) counts reliably when many
- * requests arrive at once.
+ * guesses, and the codes from an authenticator app that finish a sign-in.
+ * Everything here is stored in the CLOUD D1 database, which (unlike KV) counts
+ * reliably when many requests arrive at once.
  *
- * Emailed codes turn on when RESEND_API_KEY and ADMIN_EMAIL are both set and
- * CLOUD is bound. Until then sign-in needs only the password. Once they are on
- * there is no way around them: if an email can't be sent, the sign-in stops.
- * If email ever breaks, removing RESEND_API_KEY turns codes off again.
+ * Codes need no outside service and no settings: they are on wherever CLOUD is
+ * bound. Someone with no authenticator yet sets one up at their next sign-in.
  */
 import type { D1 } from './cloud'
 
@@ -15,15 +13,8 @@ export interface SecurityEnv {
   AUTH_USER?: string
   AUTH_PASSWORD?: string
   CLOUD?: D1
-  /** Resend (resend.com) API key, used to send the codes. */
-  RESEND_API_KEY?: string
-  /** Where the admin's codes go. */
-  ADMIN_EMAIL?: string
-  /** Sender. Its domain must be verified in Resend. */
-  MAIL_FROM?: string
 }
 
-const DEFAULT_FROM = 'WP Screenwriter <codes@signin.workingprint.com>'
 const enc = new TextEncoder()
 
 let ready: Promise<unknown> | null = null
@@ -32,11 +23,15 @@ function ensureSchema(db: D1) {
     .batch([
       db.prepare('CREATE TABLE IF NOT EXISTS auth_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)'),
       db.prepare('CREATE TABLE IF NOT EXISTS auth_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL)'),
+      // Half-finished sign-ins and authenticator setups.
       db.prepare(
-        `CREATE TABLE IF NOT EXISTS auth_challenges (
-          id TEXT PRIMARY KEY, user TEXT NOT NULL, ver TEXT NOT NULL, purpose TEXT NOT NULL, email TEXT,
-          code TEXT, attempts INTEGER NOT NULL DEFAULT 0, sends INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL)`,
+        `CREATE TABLE IF NOT EXISTS auth_steps (
+          id TEXT PRIMARY KEY, user TEXT NOT NULL, ver TEXT NOT NULL, purpose TEXT NOT NULL, secret TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL)`,
       ),
+      // One authenticator per person. last_step stops a code from working twice.
+      db.prepare('CREATE TABLE IF NOT EXISTS auth_totp (user TEXT PRIMARY KEY, secret TEXT NOT NULL, bound TEXT NOT NULL, last_step INTEGER NOT NULL)'),
+      db.prepare('CREATE TABLE IF NOT EXISTS auth_backup (user TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (user, hash))'),
     ])
     .catch((e) => {
       ready = null
@@ -147,126 +142,211 @@ export const waitText = (ms: number) => {
   return `Too many tries. Wait ${m} minute${m === 1 ? '' : 's'}, then try again.`
 }
 
-/* ---------- Emailed codes ---------- */
+/* ---------- Authenticator codes ---------- */
 
-export const emailCodesOn = (env: SecurityEnv) => !!(env.RESEND_API_KEY && env.ADMIN_EMAIL && env.CLOUD)
+export const codesOn = (env: SecurityEnv) => !!env.CLOUD
 
-/** Which settings are still missing, for the admin page. */
-export const missingForCodes = (env: SecurityEnv) =>
-  [!env.RESEND_API_KEY && 'RESEND_API_KEY', !env.ADMIN_EMAIL && 'ADMIN_EMAIL', !env.CLOUD && 'CLOUD (D1 database)'].filter((x): x is string => !!x)
+/**
+ * Whose authenticator it is. "key" is the username, or ADMIN_KEY for the admin.
+ * "bound" is '' for accounts. For the admin it is the session marker, which changes
+ * with AUTH_PASSWORD: changing that password in Cloudflare is how an admin who lost
+ * both phone and backup codes gets to set up a new authenticator.
+ */
+export interface Owner {
+  key: string
+  bound: string
+}
+export const ADMIN_KEY = ':admin' // ":" can't be in a username
 
-const EMAIL_RE = /^[^\s@<>"',;:\\()[\]]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/i
-export function cleanEmail(input: unknown): string | null {
-  const e = String(input ?? '').trim()
-  return e.length <= 200 && EMAIL_RE.test(e) ? e : null
+const STEP_MS = 30_000
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+
+export function newSecret(): string {
+  // 32 letters of 5 bits each: 160 bits, the size the standard (RFC 4226) recommends.
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => BASE32[b & 31]).join('')
 }
 
-/** "sam@example.com" becomes "s•••@example.com". */
-export const maskEmail = (e: string) => e.replace(/^(.)[^@]*/, '$1•••')
+function fromBase32(text: string): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(Math.floor((text.length * 5) / 8))
+  let bits = 0
+  let value = 0
+  let n = 0
+  for (const c of text) {
+    value = ((value << 5) | BASE32.indexOf(c)) & 0xfff
+    bits += 5
+    if (bits >= 8) {
+      bits -= 8
+      out[n++] = (value >> bits) & 255
+    }
+  }
+  return out
+}
 
-/** login: finish signing in. enroll: same, but the account has no verified email yet. email: change the email. */
-export type Purpose = 'login' | 'enroll' | 'email'
+/** The 6-digit code for one 30-second step (RFC 6238 with SHA-1, which every authenticator app supports). */
+export async function codeAt(secret: string, step: number): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', fromBase32(secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
+  const msg = new DataView(new ArrayBuffer(8))
+  msg.setBigUint64(0, BigInt(step))
+  const mac = new DataView(await crypto.subtle.sign('HMAC', key, msg.buffer))
+  return String((mac.getUint32(mac.getUint8(19) & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
+}
 
-export interface Challenge {
+/** The step a typed code belongs to, allowing for a clock up to 30 seconds off. 0 if it is wrong. */
+async function stepOf(secret: string, typed: string): Promise<number> {
+  const now = Math.floor(Date.now() / STEP_MS)
+  let found = 0
+  for (const step of [now - 1, now, now + 1]) if (await safeEqual(typed, await codeAt(secret, step))) found = step
+  return found
+}
+
+export async function hasAuthenticator(env: SecurityEnv, o: Owner): Promise<boolean> {
+  await ensureSchema(env.CLOUD!)
+  return !!(await env.CLOUD!.prepare('SELECT 1 AS x FROM auth_totp WHERE user = ? AND bound = ?').bind(o.key, o.bound).first())
+}
+
+/** Everyone who has set one up, for the admin page. */
+export async function authenticatorUsers(db: D1): Promise<Set<string>> {
+  await ensureSchema(db)
+  const { results } = await db.prepare('SELECT user FROM auth_totp').all<{ user: string }>()
+  return new Set(results.map((r) => r.user))
+}
+
+const BACKUP_CODES = 10
+const BACKUP_LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789' // no i, l, o, 0 or 1
+
+/** Like "k7wq-m3xp". */
+function newBackupCode(): string {
+  let s = ''
+  while (s.length < 8) {
+    const b = crypto.getRandomValues(new Uint8Array(1))[0]
+    if (b < 248) s += BACKUP_LETTERS[b % 31] // 248 = 8 * 31, so every letter is equally likely
+  }
+  return `${s.slice(0, 4)}-${s.slice(4)}`
+}
+
+const backupHash = async (code: string) => b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(code))))
+
+const backupsLeftSql = 'SELECT COUNT(*) AS n FROM auth_backup WHERE user = ?'
+export async function backupCodesLeft(env: SecurityEnv, o: Owner): Promise<number> {
+  await ensureSchema(env.CLOUD!)
+  return (await env.CLOUD!.prepare(backupsLeftSql).bind(o.key).first<{ n: number }>())?.n ?? 0
+}
+
+/** Replace someone's backup codes. They are only ever shown here; the database keeps hashes. */
+export async function newBackupCodes(env: SecurityEnv, o: Owner): Promise<string[]> {
+  const db = env.CLOUD!
+  const codes = Array.from({ length: BACKUP_CODES }, newBackupCode)
+  const hashes = await Promise.all(codes.map(backupHash))
+  await db.batch([
+    db.prepare('DELETE FROM auth_backup WHERE user = ?').bind(o.key),
+    ...hashes.map((h) => db.prepare('INSERT INTO auth_backup (user, hash) VALUES (?, ?)').bind(o.key, h)),
+  ])
+  return codes
+}
+
+/** Check a code from the app, or a backup code. Each one works once. */
+export async function checkCode(env: SecurityEnv, o: Owner, input: string): Promise<{ ok: boolean; waitMs?: number }> {
+  const db = env.CLOUD!
+  await ensureSchema(db)
+  const limit = `code:${o.key}`
+  const waitMs = await hit(env, limit, 20, 60 * MINUTE)
+  if (waitMs) return { ok: false, waitMs }
+  const typed = input.toLowerCase().replace(/[^a-z0-9]/g, '')
+  let ok = false
+  if (/^\d{6}$/.test(typed)) {
+    const row = await db.prepare('SELECT secret FROM auth_totp WHERE user = ? AND bound = ?').bind(o.key, o.bound).first<{ secret: string }>()
+    const step = row ? await stepOf(row.secret, typed) : 0
+    ok = !!step && !!(await db.prepare('UPDATE auth_totp SET last_step = ?1 WHERE user = ?2 AND secret = ?3 AND last_step < ?1 RETURNING user').bind(step, o.key, row!.secret).first())
+  } else if (typed.length === 8 && (await hasAuthenticator(env, o))) {
+    ok = !!(await db.prepare('DELETE FROM auth_backup WHERE user = ? AND hash = ? RETURNING user').bind(o.key, await backupHash(`${typed.slice(0, 4)}-${typed.slice(4)}`)).first())
+  }
+  if (ok) await giveBack(env, limit)
+  return { ok }
+}
+
+/** Forget someone's authenticator and backup codes, so their next sign-in sets up a new one. */
+export async function removeAuthenticator(db: D1, key: string) {
+  await ensureSchema(db)
+  await db.batch(['auth_totp', 'auth_backup', 'auth_steps'].map((t) => db.prepare(`DELETE FROM ${t} WHERE user = ?`).bind(key)))
+}
+
+/** Copy to a new username. The old one is removed after the account itself is renamed, so it is never left without. */
+export async function copyAuthenticator(db: D1, from: string, to: string) {
+  await ensureSchema(db)
+  await db.batch([
+    db.prepare('INSERT OR REPLACE INTO auth_totp (user, secret, bound, last_step) SELECT ?, secret, bound, last_step FROM auth_totp WHERE user = ?').bind(to, from),
+    db.prepare('INSERT OR REPLACE INTO auth_backup (user, hash) SELECT ?, hash FROM auth_backup WHERE user = ?').bind(to, from),
+  ])
+}
+
+/* ---------- Steps between the password and being signed in ---------- */
+
+/** login: enter a code. setup: no authenticator yet, so add one. move: signed in, switching to a new one. */
+export type Purpose = 'login' | 'setup' | 'move'
+
+export interface Step {
   id: string
+  /** Username, or ADMIN_KEY. */
   user: string
   ver: string
   purpose: Purpose
-  email: string | null
-  sends: number
+  /** The new authenticator's secret, for setup and move. */
+  secret: string | null
 }
 
-const CODE_MINUTES = 10
-const MAX_TRIES = 5
-const MAX_SENDS = 5
-export const PENDING_SECONDS = 30 * 60
+const MAX_TRIES = 6
+export const PENDING_SECONDS = 20 * 60
 
-const hashId = (env: SecurityEnv, token: string) => sign(env, 'challenge', token)
+const hashId = (env: SecurityEnv, token: string) => sign(env, 'step', token)
 
-/** Start a check. The returned token goes in a cookie; only its hash is stored. */
-export async function startChallenge(env: SecurityEnv, c: { user: string; ver: string; purpose: Purpose }): Promise<string> {
+/** Start a step. The returned token goes in a cookie; only its hash is stored. */
+export async function startStep(env: SecurityEnv, c: { user: string; ver: string; purpose: Purpose }): Promise<string> {
   const db = env.CLOUD!
   await ensureSchema(db)
   const token = randomToken()
   const now = Date.now()
   await db.batch([
-    db.prepare('DELETE FROM auth_challenges WHERE expires_at < ?').bind(now),
+    db.prepare('DELETE FROM auth_steps WHERE expires_at < ?').bind(now),
     db.prepare('DELETE FROM auth_limits WHERE reset_at < ?').bind(now),
     db
-      .prepare('INSERT INTO auth_challenges (id, user, ver, purpose, expires_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(await hashId(env, token), c.user, c.ver, c.purpose, now + PENDING_SECONDS * 1000),
+      .prepare('INSERT INTO auth_steps (id, user, ver, purpose, secret, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(await hashId(env, token), c.user, c.ver, c.purpose, c.purpose === 'login' ? null : newSecret(), now + PENDING_SECONDS * 1000),
   ])
   return token
 }
 
-export async function getChallenge(env: SecurityEnv, token: string | undefined): Promise<Challenge | null> {
+export async function getStep(env: SecurityEnv, token: string | undefined): Promise<Step | null> {
   if (!env.CLOUD || !token) return null
   await ensureSchema(env.CLOUD)
-  return env.CLOUD.prepare('SELECT id, user, ver, purpose, email, sends FROM auth_challenges WHERE id = ? AND expires_at > ?')
+  return env.CLOUD.prepare('SELECT id, user, ver, purpose, secret FROM auth_steps WHERE id = ? AND expires_at > ?')
     .bind(await hashId(env, token), Date.now())
-    .first<Challenge>()
+    .first<Step>()
 }
 
-/** Email a new code for this check. Returns an error to show, or null when it was sent. */
-export async function sendCode(env: SecurityEnv, c: Challenge, email: string): Promise<string | null> {
-  const db = env.CLOUD!
-  const wait = await hit(env, `send:${c.user}`, 10, 60 * MINUTE)
-  if (wait) return waitText(wait)
-  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0')
-  const row = await db
-    .prepare('UPDATE auth_challenges SET email = ?, code = ?, attempts = 0, sends = sends + 1, expires_at = ? WHERE id = ? AND sends < ? RETURNING id')
-    .bind(email, await sign(env, 'code', `${c.id}:${code}`), Date.now() + CODE_MINUTES * MINUTE, c.id, MAX_SENDS)
-    .first()
-  if (!row) return 'That is too many codes for one sign-in. Go back and sign in again.'
-  const intro = c.purpose === 'login' ? `Use this code to finish signing in as ${c.user}:` : `Use this code to confirm this email address for the account ${c.user}:`
-  const sent = await sendMail(env, email, `${code} is your WP Screenwriter code`, [
-    intro,
-    code,
-    `It works for ${CODE_MINUTES} minutes.`,
-    c.purpose === 'login'
-      ? "If you didn't just sign in, someone else knows your password. Don't share this code, and change your password."
-      : "If you didn't ask for this, you can ignore this email.",
-  ])
-  return sent ? null : "The email couldn't be sent. Try again in a minute."
+/** Count a try at this step. False once there have been too many. */
+export async function stepTry(env: SecurityEnv, s: Step): Promise<boolean> {
+  return !!(await env.CLOUD!.prepare('UPDATE auth_steps SET attempts = attempts + 1 WHERE id = ? AND attempts < ? RETURNING id').bind(s.id, MAX_TRIES).first())
 }
 
-/** Check a typed code. Each code allows a few tries and works once. Returns the check it belongs to. */
-export async function redeemCode(env: SecurityEnv, token: string | undefined, typed: string): Promise<Challenge | null> {
-  const db = env.CLOUD
-  if (!db || !token) return null
-  await ensureSchema(db)
-  const id = await hashId(env, token)
-  const row = await db
-    .prepare(
-      `UPDATE auth_challenges SET attempts = attempts + 1 WHERE id = ? AND expires_at > ? AND code IS NOT NULL AND attempts < ?
-       RETURNING id, user, ver, purpose, email, sends, code`,
+/** Finish a step. False if another request already did. */
+export async function endStep(env: SecurityEnv, s: Step): Promise<boolean> {
+  return !!(await env.CLOUD!.prepare('DELETE FROM auth_steps WHERE id = ? RETURNING id').bind(s.id).first())
+}
+
+/** Does this code prove the new authenticator was added correctly? Returns its step, or 0. */
+export const checkNewCode = (s: Step, typed: string) => stepOf(s.secret!, typed.replace(/\D/g, ''))
+
+/**
+ * Save the new authenticator. A setup only counts if there still isn't one, so a
+ * password alone can never replace an authenticator that exists.
+ */
+export async function saveAuthenticator(env: SecurityEnv, o: Owner, s: Step, usedStep: number): Promise<boolean> {
+  const replace = s.purpose === 'move' ? '' : ' WHERE auth_totp.bound <> excluded.bound'
+  return !!(await env
+    .CLOUD!.prepare(
+      `INSERT INTO auth_totp (user, secret, bound, last_step) VALUES (?, ?, ?, ?)
+       ON CONFLICT (user) DO UPDATE SET secret = excluded.secret, bound = excluded.bound, last_step = excluded.last_step${replace} RETURNING user`,
     )
-    .bind(id, Date.now(), MAX_TRIES)
-    .first<Challenge & { code: string }>()
-  if (!row || !(await safeEqual(row.code, await sign(env, 'code', `${id}:${typed.replace(/\D/g, '')}`)))) return null
-  // Only the request that removes it may use it.
-  const gone = await db.prepare('DELETE FROM auth_challenges WHERE id = ? AND code = ? RETURNING id').bind(id, row.code).first()
-  return gone ? row : null
-}
-
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-
-/** Send a short email. Lines that are only a code are shown large. */
-export async function sendMail(env: SecurityEnv, to: string, subject: string, lines: string[]): Promise<boolean> {
-  const html = lines
-    .map((l) => (/^\d{6}$/.test(l) ? `<p style="font:700 30px/1.2 monospace;letter-spacing:6px;margin:20px 0">${l}</p>` : `<p style="font:15px/1.5 sans-serif;margin:0 0 12px">${esc(l)}</p>`))
-    .join('')
-  try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      // Resend refuses requests that have no User-Agent.
-      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'user-agent': 'wp-screenwriter/1.0' },
-      body: JSON.stringify({ from: env.MAIL_FROM || DEFAULT_FROM, to: [to], subject, text: lines.join('\n\n'), html }),
-    })
-    if (!res.ok) console.error('Resend refused an email', res.status, (await res.text()).slice(0, 300))
-    return res.ok
-  } catch (e) {
-    console.error('Could not reach Resend', String(e))
-    return false
-  }
+    .bind(o.key, s.secret, o.bound, usedStep)
+    .first())
 }

@@ -6,27 +6,42 @@ export interface AccountView {
   admin: boolean
   notice?: { kind: 'ok' | 'err'; html: string }
   /** Which form the notice belongs to, so an error shows next to the right one. */
-  form?: 'rename' | 'password' | 'email'
+  form?: 'rename' | 'password' | 'authenticator'
   /** What the person typed as their new username, kept after an error. */
   typedName?: string
-  typedEmail?: string
   kvMissing?: boolean
-  /** Sign-in codes by email are on. */
-  codesOn?: boolean
-  /** The verified address (for the admin, the one set in Cloudflare). */
-  email?: string
+  /** Unused backup codes. Not set where sign-in has no codes (previews). */
+  backupsLeft?: number
 }
 
 export function accountPage(v: AccountView): string {
   const notice = (form: AccountView['form']) => (v.notice && v.form === form ? `<div class="notice ${v.notice.kind}" role="status">${v.notice.html}</div>` : '')
   const n = esc(v.name)
 
+  const left = v.backupsLeft
+  const codes =
+    left === undefined
+      ? ''
+      : `<section class="card" id="authenticator"><h2>Authenticator app</h2>
+<p class="muted">Signing in takes a code from your authenticator app. You have <b>${left} backup code${left === 1 ? '' : 's'}</b> left for when you don't have your phone.${v.admin ? ' If you ever lose both, change <code>AUTH_PASSWORD</code> in Cloudflare and redeploy: your next sign-in sets up a new app.' : ' If you ever lose both, ask the admin to reset your authenticator.'}</p>
+${notice('authenticator')}
+<form method="post">
+  <input type="text" name="username" value="${n}" autocomplete="username" hidden>
+  <label for="ap">Current password</label>
+  <input id="ap" name="current" type="password" autocomplete="current-password" required>
+  <label for="ac">Code from your app, or a backup code</label>
+  <input id="ac" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="12" required>
+  <button name="action" value="move">Set up a new phone</button>
+  <button name="action" value="backup" class="ghost">Get new backup codes</button>
+  <p class="hint">New backup codes replace the old ones.</p>
+</form></section>`
+
   const body = v.admin
     ? `<section class="card"><h2>Your sign-in</h2>
 <p>You're the admin, <b>${n}</b>. The admin username and password are kept in Cloudflare, not on this site, so they can't be changed here.</p>
 <p class="muted">To change them, open this site's Worker in the Cloudflare dashboard, go to Settings &gt; Variables and Secrets, and edit <code>AUTH_USER</code> or <code>AUTH_PASSWORD</code>. Changing either one signs you out everywhere.</p>
-<p class="muted">${v.codesOn ? `Sign-in codes go to <b>${esc(v.email ?? '')}</b>. To change that, edit <code>ADMIN_EMAIL</code> in the same place.` : 'Sign-in codes by email are off. <a href="/admin">Manage accounts</a> shows what is missing.'}</p>
-</section>`
+</section>
+${codes}`
     : v.kvMissing
       ? `<div class="notice err">Account storage isn't connected yet, so accounts can't be changed. Ask the admin to add the <code>USERS</code> KV binding.</div>`
       : `<section class="card" id="username"><h2>Username</h2>
@@ -41,21 +56,7 @@ ${notice('rename')}
   <input id="rp" name="current" type="password" autocomplete="current-password" required>
   <button>Change username</button>
 </form></section>
-<section class="card" id="email"><h2>Email</h2>
-${
-  v.codesOn
-    ? `<p class="muted">Sign-in codes go to <b>${esc(v.email ?? '')}</b>. A new address is used once you enter the code sent to it.</p>
-${notice('email')}
-<form method="post" autocomplete="off">
-  <input type="hidden" name="action" value="email">
-  <label for="ne">New email address</label>
-  <input id="ne" name="email" type="email" autocomplete="email" required value="${esc(v.typedEmail ?? '')}">
-  <label for="ep">Current password</label>
-  <input id="ep" name="current" type="password" autocomplete="current-password" required>
-  <button>Send a code to it</button>
-</form>`
-    : '<p class="muted">Sign-in codes by email are not turned on for this site yet.</p>'
-}</section>
+${codes}
 <section class="card" id="password"><h2>Password</h2>
 <p class="muted">Changing your password signs you out on your other computers and browsers.</p>
 ${notice('password')}
@@ -87,7 +88,7 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 8px}.muted{color:v
 label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:12px 0 5px}
 input{width:100%;font:15px/1.3 inherit;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);outline:none}input:focus{border-color:var(--accent)}
 .hint{font-size:12px;color:var(--muted);margin:5px 0 0}
-button{margin-top:18px;height:38px;padding:0 16px;border-radius:8px;border:0;background:var(--accent);color:#fff;font:600 14px inherit;cursor:pointer;white-space:nowrap}
+button{margin-top:18px;height:38px;padding:0 16px;border-radius:8px;border:0;background:var(--accent);color:#fff;font:600 14px inherit;cursor:pointer;white-space:nowrap}button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);margin-left:6px}
 .notice{border-radius:10px;padding:10px 12px;margin:4px 0 8px;font-size:14px}.notice.ok{background:color-mix(in srgb,var(--green) 14%,transparent)}.notice.err{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
 code{font:14px "Courier Prime","Courier New",monospace;background:color-mix(in srgb,var(--ink) 8%,transparent);padding:2px 6px;border-radius:5px}
 </style></head><body>
