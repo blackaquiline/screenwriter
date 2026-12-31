@@ -44,6 +44,9 @@
   --paper-shadow: 0 1px 3px rgba(16, 24, 40, 0.08), 0 8px 24px rgba(16, 24, 40, 0.06);
   --accent: #3e63dd;
   --accent-soft: #e8edff;
+  --archive: #8a5a00;
+  --archive-text: #ffffff;
+  --archive-app: #f5ecd9;
   --hover: #f0f1f4;
   --placeholder: #b8bcc3;
   color-scheme: light;
@@ -61,6 +64,9 @@
   --paper-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.35);
   --accent: #7c98ff;
   --accent-soft: #252c45;
+  --archive: #e0ae4f;
+  --archive-text: #241a06;
+  --archive-app: #231d12;
   --hover: #26282e;
   --placeholder: #5a5e66;
   color-scheme: dark;
@@ -78,9 +84,18 @@
   --paper-shadow: 0 1px 3px rgba(80, 60, 30, 0.12), 0 8px 24px rgba(80, 60, 30, 0.1);
   --accent: #a0612b;
   --accent-soft: #f0e0c8;
+  --archive: #5d4a2f;
+  --archive-text: #fbf5e8;
+  --archive-app: #dccda9;
   --hover: #efe4cf;
   --placeholder: #bfae92;
   color-scheme: light;
+}
+
+/* The Archive gets its own background, so it never looks like the normal file list. */
+.archive-view {
+  --app: var(--archive-app);
+  --hover: color-mix(in srgb, var(--archive) 14%, var(--panel));
 }
 
 html,

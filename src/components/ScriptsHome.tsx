@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, LayoutGrid, List, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, LayoutGrid, List, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 import { buildScriptFile, buildZip, defaultExportOptions, jsonToBlocks, type DocumentFormat, type ScriptFormat } from '../lib/exportFiles'
 import { blockText, paginate } from '../lib/layout'
@@ -179,18 +179,16 @@ export function ScriptsHome({
 
   const places = useMemo(() => new Map(rows.map((r) => [r.id, placeOf(library, r.id)])), [rows, library])
   const q = query.trim().toLowerCase()
-  const atTop = !at && !q && !archiveView
+  const atTop = !at && !q
   /** Files from different places in one list, so each says where it is. */
-  const mixed = archiveView || !!q || (atTop && view === 'files')
+  const mixed = !!q || atTop
 
   const shown = useMemo(() => {
     const within = (place: string | undefined) => !at || place === at || getContainer(library, place)?.parent === at
     const visible = (r: Row) => {
       const place = places.get(r.id)
-      if (archiveView) return true
       if (q) return within(place)
-      if (at) return place === at
-      return view === 'files' || (view === 'all' && !place)
+      return !at || place === at
     }
     const list = rows.filter((r) => !!r.archivedAt === archiveView && visible(r) && (show === 'all' || (r.kind ?? 'script') === show) && (!q || `${r.title} ${r.author}`.toLowerCase().includes(q)))
     const dir = sort.desc ? -1 : 1
@@ -198,23 +196,26 @@ export function ScriptsHome({
       if (sort.key === 'title') return dir * a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
       return dir * (a[sort.key] - b[sort.key])
     })
-  }, [rows, places, library, at, view, q, sort, show, archiveView])
+  }, [rows, places, library, at, q, sort, show, archiveView])
 
-  const containers = useMemo(() => {
-    if (archiveView) return []
-    if (!q) return at || view !== 'files' ? childrenOf(library, at) : []
-    const top = childrenOf(library, at)
-    return [...top, ...top.flatMap((c) => childrenOf(library, c.id))].filter((c) => c.name.toLowerCase().includes(q))
-  }, [library, at, view, q, archiveView])
-
+  const isIn = (r: Row, c: ContainerRow) => places.get(r.id) === c.id || getContainer(library, places.get(r.id))?.parent === c.id
+  /** What a project or folder holds, counting only archived files in the Archive and only the others outside it. */
   const contents = (c: ContainerRow) => {
-    const inIt = rows.filter((r) => !r.archivedAt && (places.get(r.id) === c.id || getContainer(library, places.get(r.id))?.parent === c.id))
+    const inIt = rows.filter((r) => !!r.archivedAt === archiveView && isIn(r, c))
     return { files: inIt.length, folders: childrenOf(library, c.id).length, changed: Math.max(0, ...inIt.map((r) => r.updatedAt)) }
   }
   const describe = (c: ContainerRow) => {
     const { files, folders, changed } = contents(c)
+    if (archiveView) return [q && c.parent && pathOf(library, c.parent), plural(files, 'archived file')].filter(Boolean).join(' · ')
     return [q && c.parent && pathOf(library, c.parent), folders > 0 && plural(folders, 'folder'), files ? plural(files, 'file') : !folders && 'Empty', changed > 0 && when(changed)].filter(Boolean).join(' · ')
   }
+
+  const containers = (() => {
+    let list = at || q || view !== 'files' ? childrenOf(library, at) : []
+    if (q) list = [...list, ...list.flatMap((c) => childrenOf(library, c.id))].filter((c) => c.name.toLowerCase().includes(q))
+    // The Archive leaves out projects and folders with nothing archived in them.
+    return archiveView ? list.filter((c) => contents(c).files > 0) : list
+  })()
 
   const archivedCount = rows.filter((r) => r.archivedAt).length
   // Only files you can see are acted on: ones hidden by the search or a filter don't count.
@@ -228,7 +229,6 @@ export function ScriptsHome({
   const goTo = (id: string | undefined) => {
     clearSelection()
     setQuery('')
-    setArchiveView(false)
     setNotice(null)
     if (onGo) onGo(id)
     else setOwnInside(id)
@@ -326,8 +326,7 @@ export function ScriptsHome({
     onRename: (c: ContainerRow) => setNaming({ title: `Rename ${c.kind}`, initial: c.name, action: 'Rename', save: (n) => organize(() => renameContainer(c.id, n)) }),
     onMove: (c: ContainerRow) => setMoving({ folder: c }),
     onDelete: (c: ContainerRow) => {
-      const { files, folders } = contents(c)
-      if (files || folders) setDeletingContainer(c)
+      if (rows.some((r) => isIn(r, c)) || childrenOf(library, c.id).length) setDeletingContainer(c)
       else deleteContainer(c)
     },
   }
@@ -456,18 +455,38 @@ export function ScriptsHome({
   )
   const openBadge = <span className="flex-none rounded bg-[var(--accent-soft)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--accent)]">Open</span>
   const emptyText = () => {
-    if (q || show !== 'all') return 'Nothing matches your search.'
-    if (archiveView) return 'Nothing archived. Use Archive on a file to put it away without deleting it.'
+    if (q || show !== 'all') return archiveView ? 'Nothing in the Archive matches your search.' : 'Nothing matches your search.'
+    if (archiveView) {
+      if (here) return `Nothing archived here in this ${here.kind}.`
+      return 'The Archive is empty. Use Archive on a file to put it away without deleting it.'
+    }
     if (here) return `No files in this ${here.kind} yet. Make one with New, or move files here.`
-    if (rows.length > archivedCount) return 'All your files are in projects and folders.'
     return archivedCount ? 'All your files are archived.' : 'No files yet. Make one with New.'
   }
   const showFiles = !(atTop && view === 'projects')
   const showContainers = containers.length > 0 || (!archiveView && !q && (at ? here?.kind === 'project' : view !== 'files'))
+  const setArchive = (on: boolean) => {
+    setArchiveView(on)
+    clearSelection()
+    setNotice(null)
+  }
   const heading = (text: string) => <h2 className="mb-2 text-[12px] font-semibold text-[var(--muted)]">{text}</h2>
 
   return (
-    <div ref={root} className="flex h-full flex-col bg-[var(--app)] text-[var(--text)]">
+    <div ref={root} className={`flex h-full flex-col text-[var(--text)] ${archiveView ? 'archive-view' : ''} bg-[var(--app)]`}>
+      {archiveView && (
+        // Outside the scrolling part, so it stays in sight.
+        <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 bg-[var(--archive)] px-4 py-2.5 text-[var(--archive-text)] sm:px-6">
+          <Archive size={20} className="flex-none" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[15px] leading-tight font-bold">You're in the Archive</h1>
+            <p className="hidden text-[12px] opacity-85 sm:block">Files you put away. They are kept in full{CLOUD_ENABLED ? ', and still count toward your cloud storage' : ''}. Use Restore to bring one back.</p>
+          </div>
+          <button className="ui-btn flex-none border border-current/40 !text-inherit hover:!bg-black/10" onClick={() => setArchive(false)}>
+            <ArrowLeft size={14} /> Back to your files
+          </button>
+        </div>
+      )}
       <div className="thin-scroll @container flex-1 overflow-auto p-4 sm:p-6">
         <div className="mx-auto max-w-6xl">
           <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -479,7 +498,7 @@ export function ScriptsHome({
                     key={k}
                     aria-pressed={view === k}
                     className={`rounded-md px-2.5 py-1 text-[12px] font-medium ${view === k ? 'bg-[var(--panel)] shadow-sm' : 'text-[var(--muted)]'}`}
-                    title={k === 'all' ? 'Projects, folders, and files that are in neither' : k === 'projects' ? 'Projects and folders only' : 'Every file, wherever it is'}
+                    title={k === 'all' ? 'Projects, folders and every file' : k === 'projects' ? 'Projects and folders only' : 'Files only'}
                     onClick={() => {
                       setView(k)
                       clearSelection()
@@ -500,12 +519,8 @@ export function ScriptsHome({
             <button
               aria-pressed={archiveView}
               title={archiveView ? 'Back to your files' : 'Files you have put away'}
-              className={`ui-btn border border-[var(--border)] ${archiveView ? '!bg-[var(--accent-soft)] !text-[var(--accent)]' : ''}`}
-              onClick={() => {
-                setArchiveView((v) => !v)
-                clearSelection()
-                setNotice(null)
-              }}
+              className={`ui-btn border border-[var(--border)] ${archiveView ? '!bg-[var(--archive)] !text-[var(--archive-text)]' : ''}`}
+              onClick={() => setArchive(!archiveView)}
             >
               <Archive size={14} /> Archived {archivedCount > 0 && <span className="tabular-nums opacity-70">{archivedCount}</span>}
             </button>
@@ -570,10 +585,10 @@ export function ScriptsHome({
             </div>
           </div>
 
-          {here && !archiveView && (
+          {here && (
             <nav className="mb-1 flex min-w-0 flex-wrap items-center gap-1 text-[14px]" aria-label="Where you are">
               <Crumb onClick={() => goTo(undefined)} onDropFiles={(ids) => moveFiles(ids, undefined)}>
-                All files
+                {archiveView ? 'Archive' : 'All files'}
               </Crumb>
               {here.parent && (
                 <>
@@ -634,7 +649,7 @@ export function ScriptsHome({
             ) : (
               <span className="text-[var(--muted)]">
                 {archiveView
-                  ? `Archived files are kept in full and stay out of your main list.${CLOUD_ENABLED ? ' They still count toward your cloud storage.' : ''}`
+                  ? `${plural(archivedCount, 'archived file')} in all`
                   : CLOUD_ENABLED
                     ? 'Your files are saved in this browser and to the site, so they follow you to other computers.'
                     : FREE_MODE
@@ -651,12 +666,12 @@ export function ScriptsHome({
                 {containers.map((c) => (
                   <ContainerCard key={c.id} c={c} detail={describe(c)} onOpen={() => goTo(c.id)} onDropFiles={(ids) => moveFiles(ids, c.id)} {...containerActions} />
                 ))}
-                {!q && <NewContainerCard kind={here ? 'folder' : 'project'} onClick={() => newContainer(here ? 'folder' : 'project')} />}
+                {!q && !archiveView && <NewContainerCard kind={here ? 'folder' : 'project'} onClick={() => newContainer(here ? 'folder' : 'project')} />}
               </div>
             </section>
           )}
 
-          {showFiles && showContainers && heading(atTop && containers.length && view === 'all' ? 'Files not in a project or folder' : 'Files')}
+          {showFiles && showContainers && heading(atTop ? (archiveView ? 'All archived files' : 'All files') : archiveView ? 'Archived files' : 'Files')}
           {showFiles && layout === 'grid' && !shown.length && <p className="rounded-xl border border-dashed border-[var(--border)] px-3 py-10 text-center text-[13px] text-[var(--muted)]">{emptyText()}</p>}
           {showFiles && layout === 'grid' && (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4 pb-32">
