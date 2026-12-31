@@ -3,8 +3,8 @@ import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Ch
 import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 import { buildScriptFile, buildZip, defaultExportOptions, jsonToBlocks, type DocumentFormat, type ScriptFormat } from '../lib/exportFiles'
 import { blockText, paginate } from '../lib/layout'
-import { createContainer, moveFolder, placeCopy, placeFiles, readLibrary, renameContainer, setContainerDeleted, setWorkingOn, useLibrary } from '../lib/library'
-import { childrenOf, getContainer, isWorkingOn, pathOf, placeOf, type Container, type ContainerRow } from '../lib/libraryModel'
+import { createContainer, moveFolder, moveInOrder, placeCopy, placeFiles, readLibrary, renameContainer, setContainerDeleted, setOrder, setWorkingOn, useLibrary } from '../lib/library'
+import { childrenOf, getContainer, hasOrder, isWorkingOn, pathOf, placeOf, TOP, WORKING, workingIds, type Container, type ContainerRow } from '../lib/libraryModel'
 import { pdfErrorMessage } from '../lib/pdfLoader'
 import { FREE_MODE, NS, cloudQueue, currentFile, deleteScript, duplicateOf, lastExported, listScripts, loadScript, markExported, saveOtherScript, setArchived } from '../lib/storage'
 import type { Script } from '../lib/types'
@@ -14,6 +14,7 @@ import { DocumentExport } from './DocumentExport'
 import { CardMenu, ContainerCard, ContainerIcon, ContainerMenu, ContainerTile, MenuItem, MoveModal, NameModal, NewContainerCard, PagePreview, startFileDrag, useFileDrop, type PreviewLine } from './FileCards'
 import { KindIcon } from './FilesMenu'
 import { Modal, Popover, Toggle } from './Popover'
+import { ResetOrder, useReorder } from './Reorder'
 import { WorkingCard, workingTag } from './WorkingOn'
 
 interface Row {
@@ -165,6 +166,7 @@ export function ScriptsHome({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   /** Last row ticked, so shift-click can tick everything between. */
   const anchor = useRef<string | null>(null)
+  const sending = useRef<number | undefined>(undefined)
   const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null)
 
   useEffect(() => onCloudStatus(setCloud), [])
@@ -276,7 +278,7 @@ export function ScriptsHome({
   const storageFull = "This browser's storage is full, so not every file could be changed. Delete a file you no longer need, then try again."
 
   /** Changes to projects and folders: say what happened, offer to undo it, and send it to the site. */
-  const organize = (change: () => void, text?: string, undo?: () => void) => {
+  const organize = (change: () => void, text?: string, undo?: () => void, sendSoon = false) => {
     try {
       change()
       if (text) setNotice({ text, undo: undo && (() => organize(undo, 'Undone')) })
@@ -284,7 +286,29 @@ export function ScriptsHome({
       console.error('Organizing failed', e)
       setNotice({ text: storageFull })
     }
-    if (CLOUD_ENABLED) void flush()
+    if (!CLOUD_ENABLED) return
+    clearTimeout(sending.current)
+    if (sendSoon) sending.current = window.setTimeout(() => void flush(), 1500)
+    else void flush()
+  }
+
+  /** Several moves in a row are sent to the site together. Leaving the page sends them too (lib/cloud.ts). */
+  const rearrange = (group: string, shownIds: string[], nameOf: (id: string) => string) => (id: string, to: number) => {
+    const before = readLibrary().orders[group]?.ids ?? []
+    organize(
+      () => moveInOrder(group, shownIds, id, to),
+      `Moved "${nameOf(id)}" to place ${to + 1} of ${shownIds.length}`,
+      () => setOrder(group, before),
+      true,
+    )
+  }
+  const resetOrder = (group: string, text: string) => {
+    const before = readLibrary().orders[group]?.ids ?? []
+    organize(
+      () => setOrder(group, []),
+      text,
+      () => setOrder(group, before),
+    )
   }
 
   const moveFiles = (ids: string[], to: string | undefined) => {
@@ -463,7 +487,7 @@ export function ScriptsHome({
     const s = load(r.id)
     if (s) onOpen(s)
   }
-  const fileMenu = (r: Row) => {
+  const fileMenu = (r: Row, order?: (close: () => void) => ReactNode) => {
     const deletableNow = deletable([r]).length > 0
     const working = isWorkingOn(library, r.id)
     return (
@@ -475,6 +499,7 @@ export function ScriptsHome({
           }
           return (
             <>
+              {order?.(close)}
               {canMark && (
                 <MenuItem icon={working ? <PinOff size={14} /> : <Pin size={14} />} title={working ? undefined : 'Show it under Currently working on, on the Home page'} onClick={run(() => markWorking([r], !working))}>
                   {working ? 'Stop working on' : 'Mark as working on'}
@@ -532,8 +557,20 @@ export function ScriptsHome({
   }
   const showFiles = !(atTop && view === 'projects')
   const showContainers = containers.length > 0 || (!archiveView && !q && (at ? here?.kind === 'project' : view !== 'files'))
-  /** Files the writer marked, newest mark first. An archived file keeps its mark, and is back here when it is restored. */
-  const workingOn = rows.filter((r) => !r.archivedAt && isWorkingOn(library, r.id)).sort((a, b) => library.working[b.id].at - library.working[a.id].at)
+  /** Files the writer marked, in their own order or newest mark first. An archived file keeps its mark, and is back here when it is restored. */
+  const workingOn = workingIds(library).flatMap((id) => rows.find((r) => r.id === id && !r.archivedAt) ?? [])
+  const workingOrder = useReorder(
+    workingOn.map((r) => r.id),
+    true,
+    rearrange(WORKING, workingOn.map((r) => r.id), (id) => workingOn.find((r) => r.id === id)?.title ?? 'File'),
+  )
+  const containerGroup = at ?? TOP
+  // A search or the Archive shows only some of them, so there they can't be rearranged.
+  const containerOrder = useReorder(
+    containers.map((c) => c.id),
+    !q && !archiveView,
+    rearrange(containerGroup, containers.map((c) => c.id), (id) => containers.find((c) => c.id === id)?.name ?? 'Folder'),
+  )
   const showWorking = name === 'home' && atTop && !archiveView && showFiles && rows.some((r) => !r.archivedAt)
   /** Offered while nothing is marked. */
   const suggestion = rows.find((r) => r.id === lastViewed && !r.archivedAt)
@@ -547,7 +584,12 @@ export function ScriptsHome({
     clearSelection()
     setNotice(null)
   }
-  const heading = (text: string) => <h2 className="mb-2 text-[12px] font-semibold text-[var(--muted)]">{text}</h2>
+  const heading = (text: string, reset?: ReactNode) => (
+    <div className="mb-2 flex items-center gap-3">
+      <h2 className="text-[12px] font-semibold text-[var(--muted)]">{text}</h2>
+      {reset}
+    </div>
+  )
 
   return (
     <div ref={root} className={`flex h-full flex-col text-[var(--text)] ${archiveView ? 'archive-view' : ''} bg-[var(--app)]`}>
@@ -761,26 +803,28 @@ export function ScriptsHome({
             )}
           </div>
 
-          {showContainers && (
-            <section className="mb-5">
-              {showFiles && heading(here ? 'Folders' : 'Projects and folders')}
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
-                {containers.map((c) => (
-                  <ContainerCard key={c.id} c={c} detail={describe(c)} onOpen={() => goTo(c.id)} onDropFiles={(ids) => moveFiles(ids, c.id)} {...containerActions} />
-                ))}
-                {!q && !archiveView && <NewContainerCard kind={here ? 'folder' : 'project'} onClick={() => newContainer(here ? 'folder' : 'project')} />}
-              </div>
-            </section>
-          )}
-
           {showWorking && (
             <section className="mb-5" aria-label="Currently working on">
-              {heading('Currently working on')}
+              {heading(
+                'Currently working on',
+                workingOn.length > 1 && hasOrder(library, WORKING) && <ResetOrder label="Newest first" onClick={() => resetOrder(WORKING, 'Sorted by newest first')} />,
+              )}
               {workingOn.length ? (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,380px),1fr))] gap-4">
-                  {workingOn.map((r) => (
-                    <WorkingCard key={r.id} file={r} place={workingPlace(r)} changed={when(r.updatedAt)} load={load} onOpen={() => openRow(r)} menu={fileMenu(r)} />
-                  ))}
+                <div {...workingOrder.gridProps} className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,380px),1fr))] gap-4">
+                  {workingOn.map((r) =>
+                    workingOrder.wrap(
+                      r.id,
+                      <WorkingCard
+                        file={r}
+                        place={workingPlace(r)}
+                        changed={when(r.updatedAt)}
+                        load={load}
+                        onOpen={() => openRow(r)}
+                        menu={fileMenu(r, (close) => workingOrder.menu(r.id, close))}
+                        grip={workingOrder.grip(r.id, r.title)}
+                      />,
+                    ),
+                  )}
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-dashed border-[var(--faint)] px-4 py-3 text-[13px] text-[var(--muted)]">
@@ -792,6 +836,35 @@ export function ScriptsHome({
                   )}
                 </div>
               )}
+            </section>
+          )}
+
+          {showContainers && (
+            <section className="mb-5">
+              {showFiles &&
+                heading(
+                  here ? 'Folders' : 'Projects and folders',
+                  !q && !archiveView && containers.length > 1 && hasOrder(library, containerGroup) && (
+                    <ResetOrder label="Sort by name" onClick={() => resetOrder(containerGroup, 'Sorted by name')} />
+                  ),
+                )}
+              <div {...containerOrder.gridProps} className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
+                {containers.map((c) =>
+                  containerOrder.wrap(
+                    c.id,
+                    <ContainerCard
+                      c={c}
+                      detail={describe(c)}
+                      onOpen={() => goTo(c.id)}
+                      onDropFiles={(ids) => moveFiles(ids, c.id)}
+                      grip={containerOrder.grip(c.id, c.name)}
+                      order={(close) => containerOrder.menu(c.id, close)}
+                      {...containerActions}
+                    />,
+                  ),
+                )}
+                {!q && !archiveView && <NewContainerCard kind={here ? 'folder' : 'project'} onClick={() => newContainer(here ? 'folder' : 'project')} />}
+              </div>
             </section>
           )}
 
