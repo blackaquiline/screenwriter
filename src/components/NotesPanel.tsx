@@ -1,12 +1,34 @@
 import { GripVertical, Plus, Trash2 } from 'lucide-react'
-import { useRef, useState, type DragEvent } from 'react'
-import { uid, type NoteTab, type StoryNotes } from '../lib/types'
+import { useRef, useState, type CSSProperties, type DragEvent } from 'react'
+import { NOTE_LABELS, uid, type Note, type NoteLabel, type NoteTab, type StoryNotes } from '../lib/types'
 
 const TABS: { id: NoteTab; label: string }[] = [
   { id: 'characters', label: 'Characters' },
   { id: 'locations', label: 'Locations' },
   { id: 'general', label: 'General' },
 ]
+
+/** The note's label, as a colored pill that opens the list of labels. A native select, so the list is never cut off by the panel. */
+function LabelPicker({ note, onChange }: { note: Note; onChange: (label: NoteLabel | undefined) => void }) {
+  const current = NOTE_LABELS.find((l) => l.id === note.label)
+  return (
+    <select
+      className={`note-label ${current ? 'set' : ''}`}
+      style={current && ({ '--label': current.color } as CSSProperties)}
+      title="Label this note"
+      aria-label={`Label for ${note.title.trim() || 'untitled note'}`}
+      value={current?.id ?? ''}
+      onChange={(e) => onChange((e.target.value || undefined) as NoteLabel | undefined)}
+    >
+      <option value="">{current ? 'No label' : 'Add label'}</option>
+      {NOTE_LABELS.map((l) => (
+        <option key={l.id} value={l.id}>
+          {l.name}
+        </option>
+      ))}
+    </select>
+  )
+}
 
 /** Story notes in three tabs. Characters and locations found in the script can be added in one click. Drag a note's grip to rearrange. */
 export function NotesPanel({
@@ -155,6 +177,7 @@ export function NotesPanel({
                   <Trash2 size={13} />
                 </button>
               </div>
+              <LabelPicker note={n} onChange={(label) => set(list.map((x) => (x.id === n.id ? { ...x, label } : x)))} />
               <textarea
                 className="mt-1 min-h-[72px] w-full resize-y bg-transparent text-[12.5px] leading-relaxed outline-none placeholder:text-[var(--placeholder)]"
                 placeholder={tab === 'characters' ? 'Backstory, wants, needs, arc…' : tab === 'locations' ? 'Look, mood, practical notes…' : 'Ideas, research, reminders…'}
