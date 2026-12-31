@@ -19,7 +19,7 @@ export const FREE_MODE = typeof location !== 'undefined' && /^\/write\/?$/.test(
  * storage space, so two people sharing a browser never see each other's
  * scripts. The admin keeps the original "sw" space.
  */
-function readMe(): { name: string; admin: boolean; former: string[] } | null {
+export function readMe(): { name: string; admin: boolean; former: string[] } | null {
   if (typeof document === 'undefined') return null
   const raw = document.cookie.split(';').map((c) => c.trim()).find((c) => c.startsWith('sw_me='))
   if (!raw) return null

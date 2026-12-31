@@ -64,11 +64,25 @@ const when = (t: number) => {
 
 type SortKey = 'title' | 'pages' | 'updatedAt'
 
+/** What the file list needs from the editor that shows it. */
+export interface FilesProps {
+  currentId: string
+  /** The open script with its latest, possibly unsaved, typing. */
+  getCurrent: () => Script
+  onOpen: (s: Script) => void
+  onNew: (kind: 'script' | 'document') => void
+  onImport: () => void
+  onDeleted: (id: string) => void
+  /** Archive (a time) or restore (undefined) the open file. The editor holds its latest copy, so it does the saving. */
+  onArchiveCurrent: (archivedAt: number | undefined) => void
+  download: (name: string, blob: Blob) => Promise<void> | void
+}
+
 /**
  * The files homepage: every script and document this person has, with its length and when it was last
  * changed, plus export, archive and delete, one at a time or for several selected files. Scripts live in this browser; for signed-in people they are
  * also saved to the site (and scripts saved from other computers are pulled in when the app opens),
- * so this list covers both.
+ * so this list covers both. "embedded" drops the header, for the Account window (AccountModal.tsx).
  */
 export function ScriptsHome({
   currentId,
@@ -80,19 +94,8 @@ export function ScriptsHome({
   onArchiveCurrent,
   download,
   onClose,
-}: {
-  currentId: string
-  /** The open script with its latest, possibly unsaved, typing. */
-  getCurrent: () => Script
-  onOpen: (s: Script) => void
-  onNew: (kind: 'script' | 'document') => void
-  onImport: () => void
-  onDeleted: (id: string) => void
-  /** Archive (a time) or restore (undefined) the open file. The editor holds its latest copy, so it does the saving. */
-  onArchiveCurrent: (archivedAt: number | undefined) => void
-  download: (name: string, blob: Blob) => Promise<void> | void
-  onClose: () => void
-}) {
+  embedded = false,
+}: FilesProps & { onClose: () => void; embedded?: boolean }) {
   const [tick, setTick] = useState(0)
   const [cloud, setCloud] = useState<CloudStatus>(getCloudStatus)
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'updatedAt', desc: true })
@@ -270,28 +273,39 @@ export function ScriptsHome({
     </th>
   )
 
-  return (
-    <div className="fixed inset-0 z-[90] flex flex-col bg-[var(--app)] text-[var(--text)]" role="dialog" aria-label="Your scripts and documents">
-      <header className="flex h-12 flex-none items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)] px-3">
-        <FileText size={16} className="text-[var(--muted)]" />
-        <h1 className="text-[15px] font-semibold">Your scripts and documents</h1>
-        <span className="text-[12px] text-[var(--muted)]">{rows.length - archivedCount}</span>
-        <div className="flex-1" />
-        <button className="ui-btn" onClick={onImport}>
-          <Upload size={14} /> Import
-        </button>
-        <button className="ui-btn border border-[var(--border)]" onClick={() => onNew('document')}>
-          <Plus size={14} /> New document
-        </button>
-        <button className="ui-btn !bg-[var(--accent)] !text-white" onClick={() => onNew('script')}>
-          <Plus size={14} /> New script
-        </button>
-        <button className="ui-icon-btn" title="Back to writing (Esc)" aria-label="Close" onClick={onClose}>
-          <X size={17} />
-        </button>
-      </header>
+  const actions = (
+    <>
+      <button className="ui-btn" onClick={onImport}>
+        <Upload size={14} /> Import
+      </button>
+      <button className="ui-btn border border-[var(--border)]" onClick={() => onNew('document')}>
+        <Plus size={14} /> New document
+      </button>
+      <button className="ui-btn !bg-[var(--accent)] !text-white" onClick={() => onNew('script')}>
+        <Plus size={14} /> New script
+      </button>
+    </>
+  )
 
-      <div className="thin-scroll flex-1 overflow-auto p-4 sm:p-6">
+  return (
+    <div
+      className={`flex flex-col bg-[var(--app)] text-[var(--text)] ${embedded ? 'h-full' : 'fixed inset-0 z-[90]'}`}
+      {...(!embedded && { role: 'dialog', 'aria-label': 'Your scripts and documents' })}
+    >
+      {!embedded && (
+        <header className="flex h-12 flex-none items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)] px-3">
+          <FileText size={16} className="text-[var(--muted)]" />
+          <h1 className="text-[15px] font-semibold">Your scripts and documents</h1>
+          <span className="text-[12px] text-[var(--muted)]">{rows.length - archivedCount}</span>
+          <div className="flex-1" />
+          {actions}
+          <button className="ui-icon-btn" title="Back to writing (Esc)" aria-label="Close" onClick={onClose}>
+            <X size={17} />
+          </button>
+        </header>
+      )}
+
+      <div className="thin-scroll @container flex-1 overflow-auto p-4 sm:p-6">
         <div className="mx-auto max-w-5xl">
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <input className="ui-input !w-64" placeholder="Search by title or author" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search files" />
@@ -314,6 +328,7 @@ export function ScriptsHome({
             >
               <Archive size={14} /> Archived {archivedCount > 0 && <span className="tabular-nums opacity-70">{archivedCount}</span>}
             </button>
+            {embedded && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
           </div>
 
           {/* One fixed-height line, so ticking a file doesn't move the list. */}
@@ -384,11 +399,11 @@ export function ScriptsHome({
                     />
                   </th>
                   {header('title', 'Title')}
-                  {header('pages', 'Pages', 'hidden w-20 sm:table-cell')}
-                  <th className="hidden w-20 px-3 py-2 font-medium md:table-cell">Scenes</th>
-                  {header('updatedAt', 'Modified', 'hidden w-48 sm:table-cell')}
-                  <th className="hidden w-40 px-3 py-2 font-medium sm:table-cell">Saved</th>
-                  <th className="w-32 px-3 py-2 sm:w-44" />
+                  {header('pages', 'Pages', 'hidden w-20 @min-[600px]:table-cell')}
+                  <th className="hidden w-20 px-3 py-2 font-medium @min-[720px]:table-cell">Scenes</th>
+                  {header('updatedAt', 'Modified', 'hidden w-48 @min-[600px]:table-cell')}
+                  <th className="hidden w-40 px-3 py-2 font-medium @min-[600px]:table-cell">Saved</th>
+                  <th className="w-32 px-3 py-2 @min-[600px]:w-44" />
                 </tr>
               </thead>
               <tbody>
@@ -424,12 +439,12 @@ export function ScriptsHome({
                           {[r.kind === 'document' ? 'Document' : 'Script', r.author && `by ${r.author}`, `${r.words.toLocaleString()} words`, r.archivedAt ? `archived ${new Date(r.archivedAt).toLocaleDateString()}` : `created ${new Date(r.createdAt).toLocaleDateString()}`].filter(Boolean).join(' · ')}
                         </span>
                       </td>
-                      <td className="hidden px-3 py-2.5 tabular-nums sm:table-cell">{r.pages}</td>
-                      <td className="hidden px-3 py-2.5 tabular-nums md:table-cell">{r.kind === 'document' ? '' : r.scenes}</td>
-                      <td className="hidden px-3 py-2.5 whitespace-nowrap sm:table-cell" title={new Date(r.updatedAt).toLocaleString()}>
+                      <td className="hidden px-3 py-2.5 tabular-nums @min-[600px]:table-cell">{r.pages}</td>
+                      <td className="hidden px-3 py-2.5 tabular-nums @min-[720px]:table-cell">{r.kind === 'document' ? '' : r.scenes}</td>
+                      <td className="hidden px-3 py-2.5 whitespace-nowrap @min-[600px]:table-cell" title={new Date(r.updatedAt).toLocaleString()}>
                         {when(r.updatedAt)}
                       </td>
-                      <td className="hidden px-3 py-2.5 sm:table-cell" title={st.hint}>
+                      <td className="hidden px-3 py-2.5 @min-[600px]:table-cell" title={st.hint}>
                         <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
                           {st.icon} {st.label}
                         </span>
@@ -444,7 +459,7 @@ export function ScriptsHome({
                               if (s) setExporting(s)
                             }}
                           >
-                            <Download size={13} /> <span className="sr-only sm:not-sr-only">Export</span>
+                            <Download size={13} /> <span className="sr-only @min-[600px]:not-sr-only">Export</span>
                           </button>
                           <button
                             className="ui-icon-btn !h-7 !w-7"

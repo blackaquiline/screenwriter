@@ -1,5 +1,6 @@
 /** The admin page at /admin, only for the main account (AUTH_USER). */
 import type { UsageRow } from './cloud'
+import { EMBED_HEAD } from './embed'
 import type { UserRecord } from './users'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -80,7 +81,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font
 .notice{border-radius:10px;padding:12px 14px;margin-bottom:20px;font-size:14px}.notice.ok{background:color-mix(in srgb,var(--green) 14%,transparent)}.notice.err{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
 code{font:14px "Courier Prime","Courier New",monospace;background:color-mix(in srgb,var(--ink) 8%,transparent);padding:2px 6px;border-radius:5px}
 .empty{color:var(--muted);padding:12px 0 0}
-</style></head><body>
+</style>${EMBED_HEAD}</head><body>
 <header><span class="logo">WP SCREENWRITER</span><span class="muted">Accounts</span>
 <nav><a href="/">Back to my scripts</a><a href="/logout">Sign out</a></nav></header>
 <main>
