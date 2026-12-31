@@ -24,13 +24,13 @@ To serve the app at a subdomain whose DNS stays with another host (for example `
 
 - The Account button next to the file menu opens one window with the file list, account settings and, for the admin, everyone's accounts. It shows the same `/account` and `/admin` pages described here, so change those pages to change the window. In the free version it has the file list and how to sign in.
 - The admin account is set by the Cloudflare secrets `AUTH_USER` and `AUTH_PASSWORD`.
-- The admin can create, reset and delete other accounts at `/admin` (Tools > Manage accounts). They are stored in the `USERS` KV namespace with PBKDF2 password hashes. Wrangler creates that namespace on the first deploy.
-- Anyone signed in to one of those accounts can change their own username and password at `/account` (Tools > Account settings). Both need their current password. A new username takes their cloud scripts, dictionary and browser scripts along, and their old username stays reserved so nobody else can take it. The admin's own sign-in stays in the Cloudflare secrets.
+- The admin can create, reset and delete other accounts at `/admin` (Account > Manage accounts). They are stored in the `USERS` KV namespace with PBKDF2 password hashes. Wrangler creates that namespace on the first deploy.
+- Anyone signed in to one of those accounts can change their own username and password at `/account` (Account > Account settings). Both need their current password. A new username takes their cloud scripts, dictionary and browser scripts along, and their old username stays reserved so nobody else can take it. The admin's own sign-in stays in the Cloudflare secrets.
 - Other accounts can write but can't open `/admin`. Each person's scripts are kept in their own browser storage space.
 - The free version at `/write` needs no account.
 - Password guesses are limited: 10 wrong ones per 15 minutes from one address, and 50 an hour for one account.
 - Login cookies are signed with a random key the site makes on first use and keeps in the `CLOUD` database. Deleting the `signing_key` row in `auth_settings` and redeploying signs everybody out.
-- Tools > Sign out and remove my files (for shared computers) saves to the site, signs out, then erases that person's files and draft snapshots from the browser.
+- Account > Sign out > Sign out and remove my files (for shared computers) saves to the site, signs out, then erases that person's files and draft snapshots from the browser.
 
 ### Authenticator codes
 

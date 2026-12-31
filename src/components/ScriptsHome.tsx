@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Cloud, CloudOff, Copy, Download, FileText, HardDrive, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Cloud, CloudOff, Copy, Download, HardDrive, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 import { buildScriptFile, buildZip, defaultExportOptions, jsonToBlocks, type DocumentFormat, type ScriptFormat } from '../lib/exportFiles'
 import { blockText, paginate } from '../lib/layout'
@@ -79,10 +79,10 @@ export interface FilesProps {
 }
 
 /**
- * The files homepage: every script and document this person has, with its length and when it was last
+ * The file list: every script and document this person has, with its length and when it was last
  * changed, plus export, archive and delete, one at a time or for several selected files. Scripts live in this browser; for signed-in people they are
  * also saved to the site (and scripts saved from other computers are pulled in when the app opens),
- * so this list covers both. "embedded" drops the header, for the Account window (AccountModal.tsx).
+ * so this list covers both. Shown on the Files tab of the Account window (AccountModal.tsx).
  */
 export function ScriptsHome({
   currentId,
@@ -94,8 +94,7 @@ export function ScriptsHome({
   onArchiveCurrent,
   download,
   onClose,
-  embedded = false,
-}: FilesProps & { onClose: () => void; embedded?: boolean }) {
+}: FilesProps & { onClose: () => void }) {
   const [tick, setTick] = useState(0)
   const [cloud, setCloud] = useState<CloudStatus>(getCloudStatus)
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'updatedAt', desc: true })
@@ -273,38 +272,8 @@ export function ScriptsHome({
     </th>
   )
 
-  const actions = (
-    <>
-      <button className="ui-btn" onClick={onImport}>
-        <Upload size={14} /> Import
-      </button>
-      <button className="ui-btn border border-[var(--border)]" onClick={() => onNew('document')}>
-        <Plus size={14} /> New document
-      </button>
-      <button className="ui-btn !bg-[var(--accent)] !text-white" onClick={() => onNew('script')}>
-        <Plus size={14} /> New script
-      </button>
-    </>
-  )
-
   return (
-    <div
-      className={`flex flex-col bg-[var(--app)] text-[var(--text)] ${embedded ? 'h-full' : 'fixed inset-0 z-[90]'}`}
-      {...(!embedded && { role: 'dialog', 'aria-label': 'Your scripts and documents' })}
-    >
-      {!embedded && (
-        <header className="flex h-12 flex-none items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)] px-3">
-          <FileText size={16} className="text-[var(--muted)]" />
-          <h1 className="text-[15px] font-semibold">Your scripts and documents</h1>
-          <span className="text-[12px] text-[var(--muted)]">{rows.length - archivedCount}</span>
-          <div className="flex-1" />
-          {actions}
-          <button className="ui-icon-btn" title="Back to writing (Esc)" aria-label="Close" onClick={onClose}>
-            <X size={17} />
-          </button>
-        </header>
-      )}
-
+    <div className="flex h-full flex-col bg-[var(--app)] text-[var(--text)]">
       <div className="thin-scroll @container flex-1 overflow-auto p-4 sm:p-6">
         <div className="mx-auto max-w-5xl">
           <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -328,7 +297,17 @@ export function ScriptsHome({
             >
               <Archive size={14} /> Archived {archivedCount > 0 && <span className="tabular-nums opacity-70">{archivedCount}</span>}
             </button>
-            {embedded && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <button className="ui-btn" onClick={onImport}>
+                <Upload size={14} /> Import
+              </button>
+              <button className="ui-btn border border-[var(--border)]" onClick={() => onNew('document')}>
+                <Plus size={14} /> New document
+              </button>
+              <button className="ui-btn !bg-[var(--accent)] !text-white" onClick={() => onNew('script')}>
+                <Plus size={14} /> New script
+              </button>
+            </div>
           </div>
 
           {/* One fixed-height line, so ticking a file doesn't move the list. */}

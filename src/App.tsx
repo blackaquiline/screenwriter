@@ -53,10 +53,10 @@ import { stepZoom, ZoomControl, ZOOM_MAX, ZOOM_MIN } from './components/ZoomCont
 import { CoverDesigner } from './components/CoverDesigner'
 import { coverFor } from './lib/cover'
 import { Popover } from './components/Popover'
-import { AccountLinks, ThemeMenu } from './components/AppMenus'
+import { HomeLink, ThemeMenu } from './components/AppMenus'
 import { FilesMenu } from './components/FilesMenu'
 import { FreeBanner } from './components/FreeBanner'
-import { ScriptsHome, type FilesProps } from './components/ScriptsHome'
+import type { FilesProps } from './components/ScriptsHome'
 import { AccountButton, AccountModal, accountReopening } from './components/AccountModal'
 import { DailyGoal, SprintTimer } from './components/Productivity'
 import { SceneNavigator, type NavTab, type SceneItem } from './components/SceneNavigator'
@@ -127,7 +127,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
     return p.view === 'script' ? { ...p, leftOpen: true, rightOpen: true } : p
   })
   const [focusMode, setFocusMode] = useState(false)
-  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | 'home' | 'account' | null>(initialModal ?? (accountReopening() ? 'account' : null))
+  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | 'account' | null>(initialModal ?? (accountReopening() ? 'account' : null))
   const [tableRead, setTableRead] = useState(false)
   const [find, setFind] = useState<{ replace: boolean; key: number } | null>(null)
   const [spellOpen, setSpellOpen] = useState(false)
@@ -1007,7 +1007,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
     return () => window.removeEventListener('keydown', onKey)
   }, [focusMode, modal, find, editor, openFind, addComment, openSpelling, setZoom])
 
-  /** For the file list, on its own page and in the Account window. */
+  /** For the file list in the Account window. */
   const files: FilesProps = {
     currentId: script.id,
     getCurrent: currentScript,
@@ -1049,7 +1049,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
             current={script}
             getCurrent={currentScript}
             onOpen={switchScript}
-            onHome={() => setModal('home')}
+            onHome={() => setModal('account')}
             onRename={renameScript}
             onEditCover={(id) => {
               if (id !== script.id) {
@@ -1164,7 +1164,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
                   <div className="my-1 h-px bg-[var(--border)]" />
                   {item(<MessageSquareText size={14} />, showResolved ? 'Hide resolved comments' : 'Show resolved comments', () => setShowResolved((v) => !v), String(threads.filter((t) => t.resolved).length))}
                   {item(<ClipboardList size={14} />, hideTags ? 'Show breakdown tags' : 'Hide breakdown tags', () => setHideTags((v) => !v))}
-                  <AccountLinks />
+                  <HomeLink />
                 </div>
               )
             }}
@@ -1426,7 +1426,6 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
           onClose={() => setModal(null)}
         />
       )}
-      {modal === 'home' && <ScriptsHome {...files} onClose={() => setModal(null)} />}
       {modal === 'account' && <AccountModal files={files} onClose={() => setModal(null)} />}
       {modal === 'drive' && <DriveModal lastBackup={script.drive?.lastBackup} onBackup={backupToDrive} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
       {tableRead && editor && (

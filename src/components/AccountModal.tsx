@@ -1,7 +1,9 @@
-import { CircleUserRound, Files, LoaderCircle, LogIn, LogOut, UserCog, Users, X } from 'lucide-react'
+import { ChevronDown, CircleUserRound, Files, LoaderCircle, LogIn, LogOut, MonitorX, UserCog, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FREE_MODE, IS_ADMIN, ME, readMe } from '../lib/storage'
+import { Popover } from './Popover'
 import { ScriptsHome, type FilesProps } from './ScriptsHome'
+import { SignOutModal } from './SignOutModal'
 
 type Section = 'files' | 'account' | 'admin' | 'signin'
 
@@ -43,6 +45,8 @@ export function AccountModal({ files, onClose }: { files: FilesProps; onClose: (
   /** Settings pages stay loaded once opened, so switching tabs doesn't lose what's typed or shown there. */
   const [visited, setVisited] = useState<ReadonlySet<Section>>(new Set([section]))
   const [warning, setWarning] = useState<(() => void) | null>(null)
+  /** Showing "Sign out and remove my files". */
+  const [removing, setRemoving] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -59,7 +63,8 @@ export function AccountModal({ files, onClose }: { files: FilesProps; onClose: (
     if (frames().some((d) => d.getElementById('codes'))) setWarning(() => go)
     else go()
   }, [])
-  const close = useCallback(() => leave(onClose), [leave, onClose])
+  // Escape on the sign-out question closes only that.
+  const close = useCallback(() => !removing && leave(onClose), [removing, leave, onClose])
 
   useEffect(() => {
     if (section === 'files') return // the file list handles Escape itself
@@ -111,9 +116,42 @@ export function AccountModal({ files, onClose }: { files: FilesProps; onClose: (
           {ME && window.self === window.top && (
             <>
               <span className="mr-1 hidden max-w-48 truncate text-[12.5px] text-[var(--muted)] md:inline">Signed in as {ME.name}</span>
-              <button className="ui-btn" title="Sign out" onClick={() => leave(() => location.assign('/logout'))}>
-                <LogOut size={14} /> <span className="sr-only sm:not-sr-only">Sign out</span>
-              </button>
+              <Popover
+                align="right"
+                className="w-64"
+                title="Sign out"
+                trigger={() => (
+                  <span className="ui-btn">
+                    <LogOut size={14} /> <span className="sr-only sm:not-sr-only">Sign out</span>
+                    <ChevronDown size={14} className="text-[var(--muted)]" />
+                  </span>
+                )}
+              >
+                {(shut) => (
+                  <>
+                    <button className="ui-menu-item" onClick={() => leave(() => location.assign('/logout'))}>
+                      <span className="flex items-center gap-2">
+                        <LogOut size={14} /> Sign out
+                      </span>
+                    </button>
+                    <button
+                      className="ui-menu-item"
+                      title="For shared computers"
+                      onClick={() => {
+                        shut()
+                        leave(() => {
+                          setWarning(null)
+                          setRemoving(true)
+                        })
+                      }}
+                    >
+                      <span className="flex items-center gap-2">
+                        <MonitorX size={14} /> Sign out and remove my files
+                      </span>
+                    </button>
+                  </>
+                )}
+              </Popover>
             </>
           )}
           <button className="ui-icon-btn" title="Back to writing (Esc)" aria-label="Close" onClick={close}>
@@ -138,11 +176,12 @@ export function AccountModal({ files, onClose }: { files: FilesProps; onClose: (
           </div>
         )}
         <div className="min-h-0 flex-1">
-          {section === 'files' && <ScriptsHome {...files} onOpen={(s) => leave(() => files.onOpen(s))} onNew={(k) => leave(() => files.onNew(k))} onImport={() => leave(files.onImport)} onClose={close} embedded />}
+          {section === 'files' && <ScriptsHome {...files} onOpen={(s) => leave(() => files.onOpen(s))} onNew={(k) => leave(() => files.onNew(k))} onImport={() => leave(files.onImport)} onClose={close} />}
           {frame('account', renamed ? '/account?done=rename' : '/account', 'Account settings')}
           {frame('admin', '/admin', 'Manage accounts')}
           {section === 'signin' && <FreeSignIn />}
         </div>
+        {removing && <SignOutModal onClose={() => setRemoving(false)} />}
       </div>
     </div>
   )
