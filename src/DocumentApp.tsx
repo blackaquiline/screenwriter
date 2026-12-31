@@ -3,7 +3,7 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
 import { ArrowUp, Bookmark, CloudUpload, Download, ExternalLink, Focus, HelpCircle, History, MessageSquareText, PanelLeft, PanelRight, Pencil, Search, Settings2, SpellCheck, Unlink, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { AccountLinks, ThemeMenu } from './components/AppMenus'
+import { HomeLink, ThemeMenu } from './components/AppMenus'
 import { CloudButton } from './components/CloudButton'
 import { CommentsMargin } from './components/CommentsMargin'
 import { DocumentExport } from './components/DocumentExport'
@@ -20,7 +20,7 @@ import { isMac, MOD } from './components/Modals'
 import { NotesPanel } from './components/NotesPanel'
 import { Modal, Popover } from './components/Popover'
 import { DailyGoal, SprintTimer } from './components/Productivity'
-import { ScriptsHome, type FilesProps } from './components/ScriptsHome'
+import type { FilesProps } from './components/ScriptsHome'
 import { AccountButton, AccountModal, accountReopening } from './components/AccountModal'
 import { SpellCheckPanel } from './components/SpellCheckPanel'
 import { ThesaurusPanel } from './components/ThesaurusPanel'
@@ -61,7 +61,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
     return window.innerWidth < 1100 ? { ...p, leftOpen: false, rightOpen: false } : p
   })
   const [focusMode, setFocusMode] = useState(false)
-  const [modal, setModal] = useState<'setup' | 'export' | 'help' | 'drafts' | 'drive' | 'home' | 'account' | null>(accountReopening() ? 'account' : null)
+  const [modal, setModal] = useState<'setup' | 'export' | 'help' | 'drafts' | 'drive' | 'account' | null>(accountReopening() ? 'account' : null)
   const [find, setFind] = useState<{ replace: boolean; key: number } | null>(null)
   const [spellOpen, setSpellOpen] = useState(false)
   const [link, setLink] = useState<{ href: string; text: string; needsText: boolean } | null>(null)
@@ -539,7 +539,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
   }, [modal, link, find, focusMode, editor, openFind, openSpelling, openLink, addComment, setZoom])
 
   if (!editor) return null
-  /** For the file list, on its own page and in the Account window. */
+  /** For the file list in the Account window. */
   const files: FilesProps = {
     currentId: script.id,
     getCurrent: current,
@@ -592,7 +592,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
               current={script}
               getCurrent={current}
               onOpen={openFile}
-              onHome={() => setModal('home')}
+              onHome={() => setModal('account')}
               onRename={rename}
               onEditCover={(id) => {
                 const s = loadScript(id)
@@ -622,7 +622,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
                   {!FREE_MODE && tool(close, <CloudUpload size={14} />, 'Back up to Google Drive…', () => setModal('drive'), script.drive?.lastBackup ? 'saved' : undefined)}
                   <div className="my-1 h-px bg-[var(--border)]" />
                   {tool(close, <MessageSquareText size={14} />, showResolved ? 'Hide resolved comments' : 'Show resolved comments', () => setShowResolved((v) => !v), String(threads.filter((t) => t.resolved).length))}
-                  <AccountLinks />
+                  <HomeLink />
                 </div>
               )}
             </Popover>
@@ -812,7 +812,6 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
       )}
       {modal === 'drafts' && <DraftsModal scriptId={script.id} pages={pages} noun="document" getContent={() => editor.getJSON() as { content?: unknown[] }} onRestoreLine={restoreLine} onRestoreDraft={restoreDraft} onClose={() => setModal(null)} />}
       {modal === 'drive' && <DriveModal document lastBackup={script.drive?.lastBackup} onBackup={backupToDrive} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
-      {modal === 'home' && <ScriptsHome {...files} onClose={() => setModal(null)} />}
       {modal === 'account' && <AccountModal files={files} onClose={() => setModal(null)} />}
 
       {toast && <div className="fixed bottom-12 left-1/2 z-[200] max-w-[90vw] -translate-x-1/2 rounded-lg bg-[#1d1f23] px-4 py-2.5 text-[13px] text-white shadow-xl">{toast}</div>}

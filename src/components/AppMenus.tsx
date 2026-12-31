@@ -1,9 +1,6 @@
-import { Coffee, Home, LogIn, LogOut, MonitorX, Moon, Sun, UserCog, Users } from 'lucide-react'
-import { useState } from 'react'
-import { createPortal } from 'react-dom'
-import { FREE_MODE, IS_ADMIN, ME, type Theme } from '../lib/storage'
+import { Coffee, Home, Moon, Sun } from 'lucide-react'
+import type { Theme } from '../lib/storage'
 import { Popover } from './Popover'
-import { SignOutModal } from './SignOutModal'
 
 /** Menus the script and document editors share. */
 
@@ -29,33 +26,17 @@ export function ThemeMenu({ theme, onChange }: { theme: Theme; onChange: (t: The
   )
 }
 
-/** Accounts, home page and sign out, at the end of the Tools menu. */
-export function AccountLinks() {
-  const [removing, setRemoving] = useState(false)
+/** The site's home page, at the end of the Tools menu. Account settings and signing out are in the Account window. */
+export function HomeLink() {
   if (window.self !== window.top) return null
-  const link = (href: string, icon: React.ReactNode, label: string) => (
-    <a className="ui-menu-item" href={href}>
-      <span className="flex items-center gap-2">
-        {icon} {label}
-      </span>
-    </a>
-  )
   return (
     <>
       <div className="my-1 h-px bg-[var(--border)]" />
-      {IS_ADMIN && link('/admin', <Users size={14} />, 'Manage accounts')}
-      {!FREE_MODE && ME && link('/account', <UserCog size={14} />, 'Account settings')}
-      {link('/home', <Home size={14} />, 'Home page')}
-      {link(FREE_MODE ? '/login' : '/logout', FREE_MODE ? <LogIn size={14} /> : <LogOut size={14} />, FREE_MODE ? 'Sign in' : ME ? `Sign out (${ME.name})` : 'Sign out')}
-      {!FREE_MODE && ME && (
-        <button className="ui-menu-item" title="For shared computers" onClick={() => setRemoving(true)}>
-          <span className="flex items-center gap-2">
-            <MonitorX size={14} /> Sign out and remove my files
-          </span>
-        </button>
-      )}
-      {removing &&
-        createPortal(<SignOutModal onClose={() => setRemoving(false)} />, document.body)}
+      <a className="ui-menu-item" href="/home">
+        <span className="flex items-center gap-2">
+          <Home size={14} /> Home page
+        </span>
+      </a>
     </>
   )
 }
