@@ -223,6 +223,8 @@ export interface Script {
   drive?: { jsonId?: string; fountainId?: string; lastBackup?: number }
   createdAt: number
   updatedAt: number
+  /** When the file was archived. Archived files stay out of the main lists but keep everything. */
+  archivedAt?: number
 }
 
 export const DEFAULT_SETTINGS: ScriptSettings = {

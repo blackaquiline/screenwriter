@@ -80,7 +80,7 @@ export async function initialSync(): Promise<void> {
     const deleted = cloudQueue.deleted()
     const synced = cloudQueue.synced()
     const remoteIds = new Set(remote.map((r) => r.id))
-    let first = true
+    let pickCurrent = !listScripts().length
     for (const r of remote) {
       if (deleted.has(r.id) || r.id === openScriptId) continue
       const local = loadScript(r.id)
@@ -91,8 +91,10 @@ export async function initialSync(): Promise<void> {
       storeScript(s)
       cloudQueue.setSynced(s.id, { at: r.updatedAt, sig: sigOf(s) })
       // On a computer with no scripts yet, open the most recent one from the site.
-      if (first && listScripts().length === 1) cloudQueue.setCurrent(s.id)
-      first = false
+      if (pickCurrent && !s.archivedAt) {
+        cloudQueue.setCurrent(s.id)
+        pickCurrent = false
+      }
     }
     // A script this computer synced before that is gone from the site was deleted on another
     // computer, so remove it here too (unless it was edited here since). If the site has no
@@ -167,7 +169,7 @@ export async function flush(opts: { keepalive?: boolean; manual?: boolean } = {}
         // Changed on another computer too. Keep that version as a copy, then save this one.
         const theirs = await fetchScript(id)
         if (theirs) {
-          const copy = normalizeScript({ ...theirs, id: newId(), drive: undefined })
+          const copy = normalizeScript({ ...theirs, id: newId(), drive: undefined, archivedAt: undefined })
           copy.titlePage = { ...copy.titlePage, title: `${theirs.titlePage.title || 'Untitled'} (from another computer)` }
           storeScript(copy)
           cloudQueue.markDirty(copy.id)

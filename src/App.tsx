@@ -85,7 +85,6 @@ import {
   createDocument,
   createScript,
   dailyBaseline,
-  listScripts,
   loadPrefs,
   loadScript,
   FREE_MODE,
@@ -93,6 +92,7 @@ import {
   markExported,
   normalizeScript,
   newId,
+  nextFile,
   savePrefs,
   saveOtherScript,
   saveScript,
@@ -821,7 +821,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
     (raw: string) => {
       const data = JSON.parse(raw) as { script?: Script }
       if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
-      const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, updatedAt: Date.now() })
+      const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() })
       s.titlePage = { ...s.titlePage, title: `${s.titlePage.title || 'Untitled'} (from Drive)` }
       setModal(null)
       switchRef.current(s)
@@ -1417,10 +1417,10 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
             setTick((t) => t + 1)
             if (id === script.id) {
               // Deleted the open script: open the next one, or a blank page if none are left.
-              const next = listScripts()[0]
-              switchScript((next && loadScript(next.id)) || createScript('blank'))
+              switchScript(nextFile())
             }
           }}
+          onArchiveCurrent={(archivedAt) => updateScript({ archivedAt })}
           download={download}
           onClose={() => setModal(null)}
         />

@@ -46,3 +46,7 @@ Signing in takes the password and a 6-digit code from an authenticator app (stan
 ## Cloud save
 
 Signed-in people's scripts are also saved to the site (the `CLOUD` D1 database), so they can open them on any computer. The browser stays the main copy; changes are sent about once a minute and when the tab is hidden. Limits per person: 25 scripts and 25 MB (admin: 100 scripts, 100 MB), at most one save per script every 10 seconds, and 1,500 saves a day. Scripts are gzipped before they are stored. If a script was changed on two computers, the other version is kept as a separate script. The free version at `/write` doesn't use cloud save.
+
+## Archiving
+
+In All files, tick several scripts or documents to archive, export (as one .zip), duplicate or delete them together. Archiving only sets `archivedAt` on the file: nothing is removed, it is saved to the site and included in Google Drive backups like the rest of the file, and it can be restored from the Archived view. Archived files still count toward the cloud limits.

@@ -90,6 +90,7 @@ export interface ScriptMeta {
   updatedAt: number
   /** Set for general documents; screenplays have none. */
   kind?: 'document'
+  archived?: boolean
 }
 
 export function newId() {
@@ -148,11 +149,27 @@ export function saveOtherScript(script: Script) {
   if (!FREE_MODE) editIdSet(DIRTY_KEY, (s) => s.add(script.id))
 }
 
+/**
+ * Archive or restore a file that isn't open. The time it was last changed moves by only a
+ * millisecond: enough for other computers to notice, without making an old draft look new.
+ */
+export function setArchived(id: string, on: boolean) {
+  const s = loadScript(id)
+  if (s) saveOtherScript({ ...s, archivedAt: on ? Date.now() : undefined, updatedAt: s.updatedAt + 1 })
+}
+
+/** A separate copy of a file. A copy of an archived file is not archived. */
+export function duplicateOf(s: Script): Script {
+  const copy = normalizeScript({ ...s, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() })
+  copy.titlePage = { ...copy.titlePage, title: `${s.titlePage.title || 'Untitled'} (copy)` }
+  return copy
+}
+
 /** Write a script without making it current or queueing it for cloud save (used when it came from the cloud). */
 export function storeScript(script: Script) {
   localStorage.setItem(scriptKey(script.id), JSON.stringify(script))
   const list = listScripts().filter((m) => m.id !== script.id)
-  list.push({ id: script.id, title: script.titlePage.title || 'Untitled', updatedAt: script.updatedAt, ...(script.kind && { kind: script.kind }) })
+  list.push({ id: script.id, title: script.titlePage.title || 'Untitled', updatedAt: script.updatedAt, ...(script.kind && { kind: script.kind }), ...(script.archivedAt && { archived: true }) })
   writeIndex(list)
 }
 
@@ -224,18 +241,22 @@ export function createDocument(): Script {
   return s
 }
 
+/** What to open when the open file goes away: the latest file that isn't archived, or a blank script. */
+export function nextFile(): Script {
+  for (const m of listScripts()) {
+    const s = m.archived ? null : loadScript(m.id)
+    if (s) return s
+  }
+  return createScript('blank')
+}
+
 export function loadInitialScript(): Script {
   const current = localStorage.getItem(CURRENT_KEY)
   if (current) {
     const s = loadScript(current)
     if (s) return s
   }
-  const first = listScripts()[0]
-  if (first) {
-    const s = loadScript(first.id)
-    if (s) return s
-  }
-  return createScript('sample')
+  return listScripts().length ? nextFile() : createScript('sample')
 }
 
 /* Preferences */
