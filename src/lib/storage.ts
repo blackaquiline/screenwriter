@@ -1,4 +1,5 @@
 import { defaultBoard, defaultNotes, type Script } from './types'
+import { blankDocument, normalizeDocSettings } from './document'
 import { blankScript, sampleScript } from './sample'
 
 /**
@@ -87,6 +88,8 @@ export interface ScriptMeta {
   id: string
   title: string
   updatedAt: number
+  /** Set for general documents; screenplays have none. */
+  kind?: 'document'
 }
 
 export function newId() {
@@ -116,6 +119,7 @@ export function loadScript(id: string): Script | null {
 
 /** Fill in fields added after a script was first saved. */
 export function normalizeScript(s: Script): Script {
+  if (s.kind === 'document') return { ...s, doc: normalizeDocSettings(s.doc), notes: { ...defaultNotes(), ...(s.notes ?? {}) }, comments: s.comments ?? [] }
   return {
     ...s,
     board: s.board ?? defaultBoard(),
@@ -148,7 +152,7 @@ export function saveOtherScript(script: Script) {
 export function storeScript(script: Script) {
   localStorage.setItem(scriptKey(script.id), JSON.stringify(script))
   const list = listScripts().filter((m) => m.id !== script.id)
-  list.push({ id: script.id, title: script.titlePage.title || 'Untitled', updatedAt: script.updatedAt })
+  list.push({ id: script.id, title: script.titlePage.title || 'Untitled', updatedAt: script.updatedAt, ...(script.kind && { kind: script.kind }) })
   writeIndex(list)
 }
 
@@ -214,6 +218,12 @@ export function createScript(kind: 'blank' | 'sample' = 'blank'): Script {
   return s
 }
 
+export function createDocument(): Script {
+  const s = normalizeScript(blankDocument(newId()))
+  saveScript(s)
+  return s
+}
+
 export function loadInitialScript(): Script {
   const current = localStorage.getItem(CURRENT_KEY)
   if (current) {
@@ -237,6 +247,8 @@ export interface Prefs {
   leftOpen: boolean
   rightOpen: boolean
   rightTab: 'cast' | 'stash' | 'notes' | 'thesaurus'
+  /** Right panel tab in documents. */
+  docTab: 'thesaurus' | 'notes'
   view: 'script' | 'split' | 'board'
   dailyGoal: number
   /** Page zoom in the editor: a scale (1 = 100%) or 'fit' to fill the editor's width. */
@@ -246,7 +258,7 @@ export interface Prefs {
 const PREFS_KEY = `${NS}:prefs`
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { theme: 'light', leftOpen: true, rightOpen: true, rightTab: 'cast', view: 'script', dailyGoal: 3, zoom: 1 }
+  const d: Prefs = { theme: 'light', leftOpen: true, rightOpen: true, rightTab: 'cast', docTab: 'thesaurus', view: 'script', dailyGoal: 3, zoom: 1 }
   try {
     return { ...d, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') }
   } catch {

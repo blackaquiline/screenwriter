@@ -21,24 +21,10 @@ import {
   Wrench,
   Download,
   FileText,
-  Copy,
-  Pencil,
-  Settings,
   Focus,
   HelpCircle,
-  LogIn,
-  LogOut,
-  Home,
-  Users,
-  UserCog,
-  Moon,
   PanelLeft,
   PanelRight,
-  Plus,
-  Sun,
-  Trash2,
-  Upload,
-  Coffee,
   Search,
   SpellCheck,
   ArrowUp,
@@ -67,6 +53,9 @@ import { stepZoom, ZoomControl, ZOOM_MAX, ZOOM_MIN } from './components/ZoomCont
 import { CoverDesigner } from './components/CoverDesigner'
 import { coverFor } from './lib/cover'
 import { Popover } from './components/Popover'
+import { AccountLinks, ThemeMenu } from './components/AppMenus'
+import { FilesMenu } from './components/FilesMenu'
+import { FreeBanner } from './components/FreeBanner'
 import { ScriptsHome } from './components/ScriptsHome'
 import { DailyGoal, SprintTimer } from './components/Productivity'
 import { SceneNavigator, type NavTab, type SceneItem } from './components/SceneNavigator'
@@ -81,6 +70,8 @@ import { gotoMatch, ScreenplaySearch } from './editor/search'
 import { blockBoundary, cutRange, insertBlocks, previewText, reorderScenes, sceneRanges } from './editor/sceneOps'
 import { applyCastColors, blocksToJSON, detectCast, detectLocations, stripColors } from './lib/docModel'
 import { renameCharacter, renameLocation } from './editor/rename'
+import { importDocument } from './lib/docImport'
+import { download, safeName } from './lib/download'
 import { exportFountain, importFountain } from './lib/fountain'
 import { exportFdx, importFdx } from './lib/fdx'
 import { loadPdf, pdfErrorMessage, preloadPdf } from './lib/pdfLoader'
@@ -91,16 +82,13 @@ import { addMarker, Bookmarks, goToBookmark, LEFT_OFF_ID, listBookmarks, markerL
 import { looksLikeScreenplay, parsePastedScreenplay } from './lib/pasteParser'
 import { blockText } from './lib/layout'
 import {
+  createDocument,
   createScript,
   dailyBaseline,
-  deleteScript,
   listScripts,
-  loadInitialScript,
   loadPrefs,
   loadScript,
   FREE_MODE,
-  IS_ADMIN,
-  ME,
   lastExported,
   markExported,
   normalizeScript,
@@ -109,7 +97,6 @@ import {
   saveOtherScript,
   saveScript,
   type Prefs,
-  type Theme,
 } from './lib/storage'
 import { ELEMENT_LABELS, ELEMENT_ORDER, PAGE, defaultBoard, uid, type BeatBoard as Board, type CastColor, type ElementType, type Script, type ScriptSettings, type CommentThread, type StashItem, type StoryNotes } from './lib/types'
 
@@ -128,47 +115,9 @@ const PLACEHOLDERS: Record<ElementType, string> = {
   shot: 'SHOT',
 }
 
-/**
- * Save a generated file. Inside a Claude artifact preview, browser downloads are blocked,
- * so the platform's downloads capability is used when it is there.
- */
-async function download(name: string, blob: Blob) {
-  const host = (window as unknown as { claude?: { use: (n: string) => Promise<unknown> } }).claude
-  if (host?.use) {
-    const dl = (await host.use('downloads')) as { save: (r: { filename: string; data: Blob }) => Promise<unknown> } | null
-    if (dl) {
-      // The preview host only accepts common extensions, so .fountain travels as .fountain.txt there.
-      const filename = name.endsWith('.fountain') ? `${name}.txt` : name
-      try {
-        await dl.save({ filename, data: blob })
-      } catch (e) {
-        if ((e as { code?: string }).code !== 'declined') alertFallback(e)
-      }
-      return
-    }
-  }
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 2000)
-}
-
-function alertFallback(e: unknown) {
-  console.error('Download failed', e)
-}
-
-const safeName = (s: string) => (s || 'screenplay').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'screenplay'
-
-export default function App() {
-  // A marker link (#marker=<script>.<marker>) opens that script; otherwise the last one.
-  const [script, setScript] = useState<Script>(() => {
-    const h = parseMarkerHash(location.hash)
-    return (h && loadScript(h.scriptId)) || loadInitialScript()
-  })
+/** The screenplay editor. Documents have their own (DocumentApp); Root.tsx picks between them. */
+export default function App({ initial, initialModal = null, onOpenDocument }: { initial: Script; initialModal?: 'title' | null; onOpenDocument: (s: Script) => void }) {
+  const [script, setScript] = useState<Script>(initial)
   const [prefs, setPrefs] = useState<Prefs>(() => {
     const p = loadPrefs()
     // Small screens start with the sidebars tucked away.
@@ -177,7 +126,7 @@ export default function App() {
     return p.view === 'script' ? { ...p, leftOpen: true, rightOpen: true } : p
   })
   const [focusMode, setFocusMode] = useState(false)
-  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | 'home' | null>(null)
+  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | 'home' | null>(initialModal)
   const [tableRead, setTableRead] = useState(false)
   const [find, setFind] = useState<{ replace: boolean; key: number } | null>(null)
   const [spellOpen, setSpellOpen] = useState(false)
@@ -192,9 +141,6 @@ export default function App() {
   const commentClickRef = useRef<((id: string | null) => void) | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [saved, setSaved] = useState(true)
-  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
-  const [settingsFor, setSettingsFor] = useState<string | null>(null)
-  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
   const [tick, setTick] = useState(0)
   const refreshScriptList = useCallback(() => setTick((t) => t + 1), [])
   useEffect(() => setOpenScript(script.id), [script.id])
@@ -203,6 +149,7 @@ export default function App() {
   const unsavedRef = useRef(false)
   scriptRef.current = script
   const fileInput = useRef<HTMLInputElement>(null)
+  const switchRef = useRef<(s: Script) => void>(() => {})
   const pasteToastRef = useRef<((n: number) => void) | null>(null)
   const stashDropRef = useRef<((id: string, pos: number) => void) | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -876,10 +823,9 @@ export default function App() {
       if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
       const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, updatedAt: Date.now() })
       s.titlePage = { ...s.titlePage, title: `${s.titlePage.title || 'Untitled'} (from Drive)` }
-      saveScript(s)
-      setScript(s)
       setModal(null)
-      showToast('Backup opened as a new script')
+      switchRef.current(s)
+      showToast('Backup opened as a new file')
     },
     [showToast],
   )
@@ -894,10 +840,19 @@ export default function App() {
     setTick((n) => n + 1)
   }
 
+  /** The open script with its latest, possibly unsaved, typing. */
+  const currentScript = (): Script => ({ ...scriptRef.current, content: editor && !editor.isDestroyed ? editor.getJSON() : scriptRef.current.content })
+
   const switchScript = (s: Script) => {
-    setScript(s)
+    // Keep typing the autosave hasn't written yet (unless this script was just deleted).
+    if (unsavedRef.current && s.id !== scriptRef.current.id && loadScript(scriptRef.current.id)) saveScript({ ...currentScript(), updatedAt: Date.now() })
+    unsavedRef.current = false
     saveScript(s)
+    if (s.kind === 'document') onOpenDocument(s)
+    else setScript(s)
   }
+
+  switchRef.current = switchScript
 
   // Following a marker link while the app is open: open its script if needed, then jump.
   useEffect(() => {
@@ -912,8 +867,7 @@ export default function App() {
       const s = loadScript(h.scriptId)
       if (!s) return showToast("That marker's script isn't on this device")
       pendingMarker.current = h.markerId
-      setScript(s)
-      saveScript(s)
+      switchRef.current(s)
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -945,6 +899,15 @@ export default function App() {
   }
 
   const onImport = async (file: File) => {
+    if (/\.(docx|html?)$/i.test(file.name)) {
+      try {
+        switchScript(await importDocument(file))
+      } catch (e) {
+        console.error('Import failed', e)
+        showToast(`Could not read ${file.name}`)
+      }
+      return
+    }
     const text = await file.text()
     let parsed: { titlePage: Partial<Script['titlePage']>; blocks: ReturnType<typeof importFountain>['blocks'] }
     try {
@@ -1043,7 +1006,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [focusMode, modal, find, editor, openFind, addComment, openSpelling, setZoom])
 
-  const themeIcon = prefs.theme === 'dark' ? <Moon size={16} /> : prefs.theme === 'sepia' ? <Coffee size={16} /> : <Sun size={16} />
   const showLeft = prefs.leftOpen && !focusMode
   const showRight = prefs.rightOpen && !focusMode
 
@@ -1055,186 +1017,22 @@ export default function App() {
           <button className={`ui-icon-btn ${prefs.leftOpen ? 'active' : ''}`} title="Scene navigator" onClick={() => setPrefs({ ...prefs, leftOpen: !prefs.leftOpen })}>
             <PanelLeft size={17} />
           </button>
-          <Popover
-            className="w-72"
-            title="Your scripts"
-            trigger={() => (
-              // Inverse of the current theme (dark on light, light on dark) so the scripts menu stands out.
-              <span className="ui-btn max-w-[280px] !bg-[var(--text)] font-semibold !text-[var(--panel)] shadow-sm hover:opacity-85">
-                <FileText size={15} className="flex-none opacity-70" />
-                <span className="truncate">{script.titlePage.title || 'Untitled'}</span>
-                <ChevronDown size={14} className="flex-none opacity-70" />
-              </span>
-            )}
-          >
-            {(close) => (
-              <div>
-                <button
-                  className="ui-menu-item"
-                  onClick={() => {
-                    setModal('home')
-                    close()
-                  }}
-                >
-                  <span className="flex items-center gap-2">
-                    <Home size={14} /> Scripts home
-                  </span>
-                  <span className="text-[11px] text-[var(--faint)]">pages, export, delete</span>
-                </button>
-                <div className="my-1 h-px bg-[var(--border)]" />
-                <div className="px-2.5 pt-1 pb-1 text-[11px] font-semibold text-[var(--muted)] uppercase">Scripts</div>
-                <div className="thin-scroll max-h-80 overflow-y-auto">
-                  {listScripts().map((m) => (
-                    <div key={m.id}>
-                    <div className={`ui-menu-item group ${m.id === script.id ? 'selected' : ''}`}>
-                      <button
-                        className="min-w-0 flex-1 truncate text-left"
-                        onClick={() => {
-                          const s = loadScript(m.id)
-                          if (s) switchScript(s)
-                          close()
-                        }}
-                      >
-                        {m.title}
-                        <span className="block text-[11px] text-[var(--faint)]">{new Date(m.updatedAt).toLocaleString()}</span>
-                      </button>
-                      <button
-                        className={`ui-icon-btn !h-6 !w-6 ${settingsFor === m.id ? 'active opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
-                        title="Script settings"
-                        onClick={() => {
-                          setPendingDelete(null)
-                          setRenaming(null)
-                          setSettingsFor((v) => (v === m.id ? null : m.id))
-                        }}
-                      >
-                        <Settings size={13} />
-                      </button>
-                      {(m.id !== script.id || !FREE_MODE) && (
-                        <button
-                          className={`ui-icon-btn !h-6 ${pendingDelete === m.id ? '!w-auto px-1.5 opacity-100' : '!w-6 opacity-0 group-hover:opacity-100'}`}
-                          title="Delete script (click twice)"
-                          onClick={() => {
-                            if (pendingDelete === m.id) {
-                              deleteScript(m.id)
-                              setPendingDelete(null)
-                              setTick((t) => t + 1)
-                              if (m.id === script.id) {
-                                // Deleted the open script: open the next one, or a blank page if none are left.
-                                const next = listScripts()[0]
-                                switchScript((next && loadScript(next.id)) || createScript('blank'))
-                                close()
-                              }
-                            } else setPendingDelete(m.id)
-                          }}
-                        >
-                          {pendingDelete === m.id ? <span className="text-[11px] font-semibold text-[#e5484d]">Delete?</span> : <Trash2 size={13} />}
-                        </button>
-                      )}
-                    </div>
-                    {settingsFor === m.id && (
-                      <div className="mx-1 mb-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] p-1">
-                        {renaming?.id === m.id ? (
-                          <form
-                            className="flex gap-1 p-1"
-                            onSubmit={(e) => {
-                              e.preventDefault()
-                              renameScript(m.id, renaming.title)
-                              setRenaming(null)
-                            }}
-                          >
-                            <input
-                              autoFocus
-                              className="ui-input min-w-0 flex-1"
-                              value={renaming.title}
-                              onChange={(e) => setRenaming({ id: m.id, title: e.target.value })}
-                              onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setRenaming(null))}
-                              aria-label="Script title"
-                            />
-                            <button className="ui-btn !h-7 !bg-[var(--accent)] !text-white" type="submit">
-                              Save
-                            </button>
-                          </form>
-                        ) : (
-                          <button className="ui-menu-item" onClick={() => setRenaming({ id: m.id, title: m.title === 'Untitled' ? '' : m.title })}>
-                            <span className="flex items-center gap-2">
-                              <Pencil size={13} /> Rename
-                            </span>
-                          </button>
-                        )}
-                        <button
-                          className="ui-menu-item"
-                          onClick={() => {
-                            if (m.id !== script.id) {
-                              const s = loadScript(m.id)
-                              if (s) switchScript(s)
-                            }
-                            setSettingsFor(null)
-                            setModal('title')
-                            close()
-                          }}
-                        >
-                          <span className="flex items-center gap-2">
-                            <FileText size={13} /> Edit cover page…
-                          </span>
-                        </button>
-                        <button
-                          className="ui-menu-item"
-                          onClick={() => {
-                            const s = m.id === script.id ? { ...scriptRef.current, content: editor?.getJSON() ?? scriptRef.current.content } : loadScript(m.id)
-                            if (!s) return
-                            const copy = normalizeScript({ ...s, id: newId(), drive: undefined, updatedAt: Date.now() })
-                            copy.titlePage = { ...copy.titlePage, title: `${s.titlePage.title || 'Untitled'} (copy)` }
-                            setSettingsFor(null)
-                            switchScript(copy)
-                            close()
-                            showToast('Duplicated')
-                          }}
-                        >
-                          <span className="flex items-center gap-2">
-                            <Copy size={13} /> Duplicate
-                          </span>
-                        </button>
-                      </div>
-                    )}
-                    </div>
-                  ))}
-                </div>
-                <div className="my-1 h-px bg-[var(--border)]" />
-                <button
-                  className="ui-menu-item"
-                  onClick={() => {
-                    switchScript(createScript('blank'))
-                    close()
-                  }}
-                >
-                  <span className="flex items-center gap-2">
-                    <Plus size={14} /> New script
-                  </span>
-                </button>
-                <button
-                  className="ui-menu-item"
-                  onClick={() => {
-                    fileInput.current?.click()
-                    close()
-                  }}
-                >
-                  <span className="flex items-center gap-2">
-                    <Upload size={14} /> Import .fdx or .fountain…
-                  </span>
-                </button>
-                {window.self === window.top && (
-                  <>
-                    <div className="my-1 h-px bg-[var(--border)]" />
-                    <a className="ui-menu-item" href={FREE_MODE ? '/login' : '/logout'}>
-                      <span className="flex items-center gap-2">
-                        <LogOut size={14} /> {FREE_MODE ? 'Sign in' : ME ? `Sign out (${ME.name})` : 'Sign out'}
-                      </span>
-                    </a>
-                  </>
-                )}
-              </div>
-            )}
-          </Popover>
+          <FilesMenu
+            current={script}
+            getCurrent={currentScript}
+            onOpen={switchScript}
+            onHome={() => setModal('home')}
+            onRename={renameScript}
+            onEditCover={(id) => {
+              if (id !== script.id) {
+                const s = loadScript(id)
+                if (s) switchScript(s)
+              }
+              setModal('title')
+            }}
+            onImport={() => fileInput.current?.click()}
+            onToast={showToast}
+          />
 
           <div className="mx-2 h-5 w-px bg-[var(--border)]" />
 
@@ -1337,62 +1135,14 @@ export default function App() {
                   <div className="my-1 h-px bg-[var(--border)]" />
                   {item(<MessageSquareText size={14} />, showResolved ? 'Hide resolved comments' : 'Show resolved comments', () => setShowResolved((v) => !v), String(threads.filter((t) => t.resolved).length))}
                   {item(<ClipboardList size={14} />, hideTags ? 'Show breakdown tags' : 'Hide breakdown tags', () => setHideTags((v) => !v))}
-                  {window.self === window.top && (
-                    <>
-                      <div className="my-1 h-px bg-[var(--border)]" />
-                      {IS_ADMIN && (
-                        <a className="ui-menu-item" href="/admin">
-                          <span className="flex items-center gap-2">
-                            <Users size={14} /> Manage accounts
-                          </span>
-                        </a>
-                      )}
-                      {!FREE_MODE && ME && (
-                        <a className="ui-menu-item" href="/account">
-                          <span className="flex items-center gap-2">
-                            <UserCog size={14} /> Account settings
-                          </span>
-                        </a>
-                      )}
-                      <a className="ui-menu-item" href="/home">
-                        <span className="flex items-center gap-2">
-                          <Home size={14} /> Home page
-                        </span>
-                      </a>
-                      <a className="ui-menu-item" href={FREE_MODE ? '/login' : '/logout'}>
-                        <span className="flex items-center gap-2">
-                          {FREE_MODE ? <LogIn size={14} /> : <LogOut size={14} />} {FREE_MODE ? 'Sign in' : ME ? `Sign out (${ME.name})` : 'Sign out'}
-                        </span>
-                      </a>
-                    </>
-                  )}
+                  <AccountLinks />
                 </div>
               )
             }}
           </Popover>
           <SprintTimer words={words} lines={totalLines} onDone={showToast} />
           <DailyGoal written={writtenToday} goal={prefs.dailyGoal} onGoal={(g) => setPrefs({ ...prefs, dailyGoal: g })} />
-          <Popover
-            align="right"
-            className="w-40"
-            title="Theme"
-            trigger={() => <span className="ui-icon-btn">{themeIcon}</span>}
-          >
-            {(close) =>
-              (['light', 'dark', 'sepia'] as Theme[]).map((t) => (
-                <button
-                  key={t}
-                  className={`ui-menu-item capitalize ${prefs.theme === t ? 'selected' : ''}`}
-                  onClick={() => {
-                    setPrefs({ ...prefs, theme: t })
-                    close()
-                  }}
-                >
-                  {t === 'sepia' ? 'Sepia paper' : `${t} mode`}
-                </button>
-              ))
-            }
-          </Popover>
+          <ThemeMenu theme={prefs.theme} onChange={(theme) => setPrefs({ ...prefs, theme })} />
           <button className="ui-icon-btn" title={`Focus mode (${MOD}+Shift+F)`} onClick={() => setFocusMode(true)}>
             <Focus size={16} />
           </button>
@@ -1609,7 +1359,7 @@ export default function App() {
       <input
         ref={fileInput}
         type="file"
-        accept=".fountain,.spmd,.txt,.fdx,text/plain"
+        accept=".fountain,.spmd,.txt,.fdx,.docx,.html,.htm,text/plain"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0]
@@ -1650,14 +1400,14 @@ export default function App() {
       {modal === 'home' && (
         <ScriptsHome
           currentId={script.id}
-          getCurrent={() => ({ ...scriptRef.current, content: editor?.getJSON() ?? scriptRef.current.content })}
+          getCurrent={currentScript}
           onOpen={(s) => {
+            setModal(null)
             if (s.id !== script.id) switchScript(s)
-            setModal(null)
           }}
-          onNew={() => {
-            switchScript(createScript('blank'))
+          onNew={(kind) => {
             setModal(null)
+            switchScript(kind === 'document' ? createDocument() : createScript('blank'))
           }}
           onImport={() => {
             setModal(null)
@@ -1692,27 +1442,6 @@ export default function App() {
       {toast && (
         <div className="fixed bottom-12 left-1/2 z-[200] -translate-x-1/2 rounded-lg bg-[#1d1f23] px-4 py-2.5 text-[13px] text-white shadow-xl">{toast}</div>
       )}
-    </div>
-  )
-}
-
-/** Reminder bar for the free version: work lives only in this browser. */
-function FreeBanner({ scriptId, updatedAt, onDownload }: { scriptId: string; updatedAt: number; onDownload: () => void }) {
-  const last = lastExported(scriptId)
-  const stale = updatedAt > last + 1000
-  return (
-    <div className={`flex flex-none flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-[12.5px] ${stale ? 'border-[#f0c36d] bg-[#fff6dd] text-[#6b4e00]' : 'border-[var(--border)] bg-[var(--panel-2)] text-[var(--muted)]'}`}>
-      <span>
-        <b>Free version.</b> Your script is saved only in this browser. Download a copy before you leave or clear your browsing data.
-      </span>
-      <span className="opacity-80">{last ? (stale ? `Changed since your last download (${new Date(last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})` : 'Downloaded and up to date') : 'Not downloaded yet'}</span>
-      <span className="flex-1" />
-      <button className="ui-btn !h-7 !bg-[var(--accent)] !text-white" onClick={onDownload}>
-        Download my script
-      </button>
-      <a className="ui-btn !h-7" href="/login">
-        Sign in
-      </a>
     </div>
   )
 }

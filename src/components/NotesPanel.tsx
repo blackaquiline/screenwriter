@@ -13,14 +13,17 @@ export function NotesPanel({
   notes,
   characters,
   locations,
+  generalOnly = false,
   onChange,
 }: {
   notes: StoryNotes
   characters: string[]
   locations: string[]
+  /** One plain list of notes, for documents. */
+  generalOnly?: boolean
   onChange: (n: StoryNotes) => void
 }) {
-  const [tab, setTab] = useState<NoteTab>('characters')
+  const [tab, setTab] = useState<NoteTab>(generalOnly ? 'general' : 'characters')
   const list = notes[tab]
   const detected = tab === 'characters' ? characters : tab === 'locations' ? locations : []
   const missing = detected.filter((d) => !list.some((n) => n.title.trim().toUpperCase() === d))
@@ -29,7 +32,7 @@ export function NotesPanel({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="mx-3 mb-2 flex rounded-lg bg-[var(--hover)] p-0.5">
+      {!generalOnly && <div className="mx-3 mb-2 flex rounded-lg bg-[var(--hover)] p-0.5">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -40,7 +43,7 @@ export function NotesPanel({
             {notes[t.id].length > 0 && <span className="ml-1 text-[10.5px] text-[var(--faint)]">{notes[t.id].length}</span>}
           </button>
         ))}
-      </div>
+      </div>}
       <div className="thin-scroll flex-1 space-y-2 overflow-y-auto px-3 pb-3">
         <button className="ui-btn w-full justify-center border border-dashed border-[var(--border)] text-[var(--muted)]" onClick={() => add()}>
           <Plus size={14} /> New note

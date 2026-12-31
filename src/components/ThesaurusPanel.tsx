@@ -63,7 +63,7 @@ interface Target {
  * WordHippo synonym for it, grouped by meaning. Clicking a synonym puts it in the script in place
  * of that word; Alt-click (Option-click on a Mac) looks the synonym up instead.
  */
-export function ThesaurusPanel({ editor }: { editor: Editor | null }) {
+export function ThesaurusPanel({ editor, noun = 'script' }: { editor: Editor | null; noun?: string }) {
   const [state, setState] = useState<State>({ status: 'idle' })
   const [target, setTarget] = useState<Target | null>(null)
   const [history, setHistory] = useState<string[]>([])
@@ -182,7 +182,7 @@ export function ThesaurusPanel({ editor }: { editor: Editor | null }) {
       <div ref={scroller} className="thin-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {state.status === 'idle' && (
           <div className="rounded-lg border border-dashed border-[var(--border)] px-3 py-6 text-center text-[12.5px] leading-relaxed text-[var(--faint)]">
-            Click a word in the script to see its synonyms from WordHippo.
+            Click a word in the {noun} to see its synonyms from WordHippo.
           </div>
         )}
         {state.status === 'loading' && <div className="px-1 py-4 text-[12.5px] text-[var(--muted)]">Looking up “{state.word}”…</div>}

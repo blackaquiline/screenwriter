@@ -1,21 +1,35 @@
 import { diffArrays } from 'diff'
 import { RotateCcw, Save, Trash2, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { documentText, type DocNode } from '../lib/document'
 import { deleteSnapshot, listSnapshots, saveSnapshot, type Snapshot } from '../lib/snapshots'
 import { ELEMENT_LABELS, uid, type ElementType } from '../lib/types'
 import { Modal } from './Popover'
 
-type JNode = { type?: string; attrs?: { type?: ElementType }; content?: { type: string; text?: string }[] }
+type JNode = DocNode
 
-const lineOf = (n: JNode) => ({
-  type: (n.attrs?.type ?? 'action') as ElementType,
-  text: (n.content ?? []).map((c) => (c.type === 'hardBreak' ? '\n' : (c.text ?? ''))).join(''),
-})
+interface Line {
+  label: string
+  text: string
+}
+
+/** Short names for the blocks of a general document. */
+const DOC_LABELS: Record<string, string> = { heading: 'Heading', bulletList: 'List', orderedList: 'List', taskList: 'Checklist', table: 'Table', blockquote: 'Quote', horizontalRule: 'Line', pageBreak: 'Break' }
+
+const lineOf = (n: JNode): Line =>
+  !n.type || n.type === 'block'
+    ? {
+        label: ELEMENT_LABELS[(n.attrs?.type ?? 'action') as ElementType].split(' ')[0],
+        text: (n.content ?? []).map((c) => (c.type === 'hardBreak' ? '\n' : (c.text ?? ''))).join(''),
+      }
+    : { label: DOC_LABELS[n.type] ?? 'Text', text: documentText({ content: [n] }) + (hasPicture(n) ? ' [picture]' : '') }
+
+const hasPicture = (n: JNode): boolean => n.type === 'image' || !!n.content?.some(hasPicture)
 
 interface Row {
   kind: 'same' | 'removed' | 'added' | 'changed'
-  left?: { type: ElementType; text: string; node: unknown }
-  right?: { type: ElementType; text: string }
+  left?: Line & { node: unknown }
+  right?: Line
   /** Index in the current script after which a removed line would be restored (-1 = at the top). */
   anchor: number
 }
@@ -23,7 +37,7 @@ interface Row {
 function buildRows(oldNodes: JNode[], newNodes: JNode[]): Row[] {
   const key = (n: JNode) => {
     const l = lineOf(n)
-    return `${l.type}\u0001${l.text}`
+    return `${l.label}\u0001${l.text}`
   }
   const parts = diffArrays(oldNodes.map(key), newNodes.map(key))
   const rows: Row[] = []
@@ -64,6 +78,7 @@ function buildRows(oldNodes: JNode[], newNodes: JNode[]): Row[] {
 export function DraftsModal({
   scriptId,
   pages,
+  noun = 'script',
   getContent,
   onRestoreLine,
   onRestoreDraft,
@@ -71,6 +86,7 @@ export function DraftsModal({
 }: {
   scriptId: string
   pages: number
+  noun?: string
   getContent: () => { content?: unknown[] }
   onRestoreLine: (node: unknown, afterIndex: number) => void
   onRestoreDraft: (content: unknown) => void
@@ -117,11 +133,11 @@ export function DraftsModal({
         <div className="flex w-64 flex-none flex-col">
           <div className="mb-3 flex gap-2">
             <input className="ui-input" placeholder={`Draft ${snaps.filter((s) => !s.auto).length + 1}`} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
-            <button className="ui-btn flex-none !bg-[var(--accent)] !text-white" onClick={save} title="Save a snapshot of the script as it is now">
+            <button className="ui-btn flex-none !bg-[var(--accent)] !text-white" onClick={save} title={`Save a snapshot of the ${noun} as it is now`}>
               <Save size={14} /> Save
             </button>
           </div>
-          <p className="mb-2 text-[11.5px] text-[var(--muted)]">Your script also saves itself every few seconds. Snapshots are named copies you can compare against and restore from.</p>
+          <p className="mb-2 text-[11.5px] text-[var(--muted)]">Your {noun} also saves itself every few seconds. Snapshots are named copies you can compare against and restore from.</p>
           <div className="thin-scroll flex-1 space-y-1 overflow-y-auto">
             {snaps.length === 0 && <p className="py-4 text-center text-[12.5px] text-[var(--faint)]">No snapshots yet.</p>}
             {snaps.map((s) => (
@@ -161,12 +177,12 @@ export function DraftsModal({
 
         <div className="flex min-w-0 flex-1 flex-col">
           {!snap ? (
-            <div className="flex flex-1 items-center justify-center text-[13px] text-[var(--muted)]">Save a snapshot, then pick it here to compare it with the current script.</div>
+            <div className="flex flex-1 items-center justify-center text-[13px] text-[var(--muted)]">Save a snapshot, then pick it here to compare it with the current {noun}.</div>
           ) : (
             <>
               <div className="mb-2 flex flex-none items-center gap-3">
                 <div className="text-[13px]">
-                  <b>{snap.name}</b> <span className="text-[var(--muted)]">vs. current script</span> · <span className="text-[var(--muted)]">{changes ? `${changes} changed lines` : 'no differences'}</span>
+                  <b>{snap.name}</b> <span className="text-[var(--muted)]">vs. current {noun}</span> · <span className="text-[var(--muted)]">{changes ? `${changes} changed lines` : 'no differences'}</span>
                 </div>
                 <div className="flex-1" />
                 <label className="flex items-center gap-1.5 text-[12.5px] text-[var(--muted)]">
@@ -182,17 +198,17 @@ export function DraftsModal({
                       refresh()
                     }}
                   >
-                    Replace the script with “{snap.name}”
+                    Replace the {noun} with “{snap.name}”
                   </button>
                 ) : (
-                  <button className="ui-btn border border-[var(--border)]" onClick={() => setConfirmRestore(true)} title="The current script is saved as a snapshot first">
+                  <button className="ui-btn border border-[var(--border)]" onClick={() => setConfirmRestore(true)} title={`The current ${noun} is saved as a snapshot first`}>
                     <RotateCcw size={14} /> Restore this draft
                   </button>
                 )}
               </div>
               <div className="grid flex-none grid-cols-2 gap-2 border-b border-[var(--border)] pb-1 text-[11px] font-semibold text-[var(--muted)] uppercase">
                 <span>{snap.name}</span>
-                <span>Current script</span>
+                <span>Current {noun}</span>
               </div>
               <div className="thin-scroll flex-1 overflow-y-auto font-mono text-[12px]">
                 {shown.map((r, i) => {
@@ -206,7 +222,7 @@ export function DraftsModal({
                           {r.left && r.kind !== 'same' && (
                             <button
                               className="ui-btn !h-6 !px-1.5 !text-[11px] text-[var(--accent)]"
-                              title="Put this line back into the current script"
+                              title="Put this back where it was"
                               onClick={() => {
                                 onRestoreLine(r.left!.node, r.anchor)
                                 setVersion((v) => v + 1)
@@ -230,13 +246,13 @@ export function DraftsModal({
   )
 }
 
-function DiffCell({ line, tone, children }: { line?: { type: ElementType; text: string }; tone: 'same' | 'del' | 'add' | 'empty'; children?: React.ReactNode }) {
+function DiffCell({ line, tone, children }: { line?: Line; tone: 'same' | 'del' | 'add' | 'empty'; children?: React.ReactNode }) {
   const bg = tone === 'del' ? 'bg-[#e5484d1a]' : tone === 'add' ? 'bg-[#2f9e641f]' : ''
   return (
     <div className={`group flex min-h-[26px] items-start gap-2 rounded px-2 py-1 ${bg}`}>
       {line ? (
         <>
-          <span className="w-16 flex-none pt-px text-[10px] font-sans text-[var(--faint)] uppercase">{ELEMENT_LABELS[line.type].split(' ')[0]}</span>
+          <span className="w-16 flex-none pt-px text-[10px] font-sans text-[var(--faint)] uppercase">{line.label}</span>
           <span className={`min-w-0 flex-1 whitespace-pre-wrap ${tone === 'same' ? 'text-[var(--muted)]' : ''}`}>{line.text || <i className="text-[var(--faint)]">(blank)</i>}</span>
           {children}
         </>

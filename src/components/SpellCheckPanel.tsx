@@ -12,7 +12,7 @@ import { collectIssues, type Issue } from '../spell/scan'
  * wrapping around once, like a word processor's spelling check. Also holds the settings
  * and the person's dictionary.
  */
-export function SpellCheckPanel({ editor, cast, onIgnore, onClose, onToast }: { editor: Editor; cast: string[]; onIgnore: (key: string) => void; onClose: () => void; onToast: (msg: string) => void }) {
+export function SpellCheckPanel({ editor, cast, noun = 'script', onIgnore, onClose, onToast }: { editor: Editor; cast: string[]; noun?: string; onIgnore: (key: string) => void; onClose: () => void; onToast: (msg: string) => void }) {
   const view = editor.view
   const [issue, setIssue] = useState<Issue | null>(null)
   const [state, setState] = useState<'checking' | 'ready' | 'done' | 'failed'>('checking')
@@ -215,7 +215,7 @@ export function SpellCheckPanel({ editor, cast, onIgnore, onClose, onToast }: { 
 
       {state === 'checking' && !issue && (
         <div className="flex items-center gap-2 py-3 text-[var(--muted)]">
-          <Loader2 size={14} className="animate-spin" /> Checking the script...
+          <Loader2 size={14} className="animate-spin" /> Checking the {noun}...
         </div>
       )}
       {state === 'failed' && <div className="py-3 text-[var(--muted)]">The dictionary couldn't load. Check your connection and try again.</div>}
@@ -276,18 +276,18 @@ export function SpellCheckPanel({ editor, cast, onIgnore, onClose, onToast }: { 
               Change
             </button>
             {issue.kind === 'spelling' && (
-              <button type="button" className={btn} disabled={!choice} onClick={() => void changeAll(choice)} title={`Change every “${issue.word}” in the script`}>
+              <button type="button" className={btn} disabled={!choice} onClick={() => void changeAll(choice)} title={`Change every “${issue.word}” in the ${noun}`}>
                 Change all
               </button>
             )}
             <button type="button" className={btn} onClick={skip} title="Leave this one and go to the next">
               Skip
             </button>
-            <button type="button" className={btn} onClick={ignoreAll} title={issue.kind === 'spelling' ? `Stop flagging “${issue.word}” in this script` : 'Stop flagging this in this script'}>
+            <button type="button" className={btn} onClick={ignoreAll} title={issue.kind === 'spelling' ? `Stop flagging “${issue.word}” in this ${noun}` : `Stop flagging this in this ${noun}`}>
               Ignore all
             </button>
             {issue.kind === 'spelling' && (
-              <button type="button" className={`${btn} col-span-2`} onClick={addWord} title="Never flag this word again, in any script">
+              <button type="button" className={`${btn} col-span-2`} onClick={addWord} title="Never flag this word again, in anything you write">
                 <BookPlus size={13} /> Add to dictionary
               </button>
             )}
@@ -341,7 +341,7 @@ export function SpellCheckPanel({ editor, cast, onIgnore, onClose, onToast }: { 
                   ))}
                 </div>
               ) : (
-                <div className="text-[12px] text-[var(--faint)]">Words you add with “Add to dictionary” show up here and work in every script.</div>
+                <div className="text-[12px] text-[var(--faint)]">Words you add with “Add to dictionary” show up here and work in everything you write.</div>
               )}
             </div>
           </div>

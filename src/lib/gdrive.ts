@@ -101,13 +101,16 @@ async function folderId(): Promise<string> {
 }
 
 /** Create or update a file in the backup folder; returns its id. */
-async function upsert(name: string, mime: string, body: string, existingId?: string): Promise<string> {
+async function upsert(name: string, mime: string, body: string | Blob, existingId?: string): Promise<string> {
   const boundary = `sw${Math.random().toString(36).slice(2)}`
   const meta: Record<string, unknown> = { name, mimeType: mime }
   if (!existingId) meta.parents = [await folderId()]
-  const payload =
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +
-    `--${boundary}\r\nContent-Type: ${mime}; charset=UTF-8\r\n\r\n${body}\r\n--${boundary}--`
+  const payload = new Blob([
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
+    `--${boundary}\r\nContent-Type: ${mime}${typeof body === 'string' ? '; charset=UTF-8' : ''}\r\n\r\n`,
+    body,
+    `\r\n--${boundary}--`,
+  ])
   const send = (id?: string) =>
     api(`/upload/drive/v3/files${id ? `/${id}` : ''}?uploadType=multipart&fields=id`, {
       method: id ? 'PATCH' : 'POST',
@@ -125,14 +128,17 @@ async function upsert(name: string, mime: string, body: string, existingId?: str
 
 export interface DriveIds {
   jsonId?: string
+  /** The readable copy: .fountain for a script, .docx for a document. */
   fountainId?: string
   lastBackup?: number
 }
 
-export async function backup(title: string, json: string, fountain: string, ids: DriveIds): Promise<DriveIds> {
+export async function backup(title: string, json: string, copy: string | Blob, ids: DriveIds): Promise<DriveIds> {
   const base = (title || 'Untitled').replace(/[\\/:*?"<>|]+/g, ' ').trim()
   const jsonId = await upsert(`${base}.screenwriter.json`, 'application/json', json, ids.jsonId)
-  const fountainId = await upsert(`${base}.fountain`, 'text/plain', fountain, ids.fountainId)
+  const fountainId = await (typeof copy === 'string'
+    ? upsert(`${base}.fountain`, 'text/plain', copy, ids.fountainId)
+    : upsert(`${base}.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', copy, ids.fountainId))
   return { jsonId, fountainId, lastBackup: Date.now() }
 }
 

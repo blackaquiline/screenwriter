@@ -164,7 +164,39 @@ export interface ScriptSettings {
   boldSceneHeadings?: boolean
 }
 
+/* ---------- Documents ---------- */
+
+export type HAlign = 'left' | 'center' | 'right'
+
+/** Page setup and defaults of a general document (like a Word or Google Docs file). */
+export interface DocSettings {
+  paper: 'letter' | 'legal' | 'a4' | 'a5' | 'tabloid'
+  landscape: boolean
+  /** Inches. */
+  margins: { top: number; bottom: number; left: number; right: number }
+  /** Default text look, used wherever the writer hasn't picked something else. */
+  font: string
+  /** Points. */
+  fontSize: number
+  lineHeight: number
+  header: string
+  headerAlign: HAlign
+  footer: string
+  footerAlign: HAlign
+  pageNumbers: 'none' | 'top-right' | 'bottom-center' | 'bottom-right'
+  /** "3" or "Page 3 of 12". */
+  numberOfTotal: boolean
+  /** Leave the header, footer and page number off page 1. */
+  skipFirst: boolean
+}
+
 export interface Script {
+  /** 'document' for a general document. Files without it are screenplays. */
+  kind?: 'document'
+  /** Documents only: page setup. */
+  doc?: DocSettings
+  /** Documents only: page count when last saved, for the file list. */
+  pages?: number
   id: string
   titlePage: TitlePage
   /** Designed cover page. Scripts without one use the standard title page layout. */

@@ -72,14 +72,22 @@ function blockText(node: PMNode) {
 }
 
 export function findMatches(doc: PMNode, q: SearchQuery, range: { from: number; to: number } | null): { matches: SearchMatch[]; capped: boolean } {
-  const re = buildRegExp(q)
+  const pattern = buildRegExp(q)
   const matches: SearchMatch[] = []
-  if (!re) return { matches, capped: false }
+  if (!pattern) return { matches, capped: false }
+  const re = pattern
   const speakerName = q.speaker?.toUpperCase() ?? null
   let speaker: string | null = null
   let capped = false
-  doc.forEach((node, pos) => {
-    if (capped) return
+  doc.descendants((node, pos) => {
+    if (capped) return false
+    if (!node.isTextblock) return // a document's list, quote or table: look inside
+    searchBlock(node, pos)
+    return false
+  })
+  return { matches, capped }
+
+  function searchBlock(node: PMNode, pos: number) {
     const type = (node.attrs.type as ElementType) ?? 'action'
     const text = blockText(node)
     // Track who is talking, for the "spoken by" filter.
@@ -121,8 +129,7 @@ export function findMatches(doc: PMNode, q: SearchQuery, range: { from: number; 
         return
       }
     }
-  })
-  return { matches, capped }
+  }
 }
 
 /** Expand $&, $1..$99, $<name> and $$ in a regex replacement. */

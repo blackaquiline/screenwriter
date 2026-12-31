@@ -16,6 +16,7 @@ export function MarkersList({
   onCopyLink,
   onMarkLeftOff,
   onAddMarker,
+  noun = 'script',
 }: {
   bookmarks: BookmarkEntry[]
   /** The marker whose name is being edited (a new marker starts in this state). */
@@ -27,6 +28,7 @@ export function MarkersList({
   onCopyLink: (id: string) => void
   onMarkLeftOff: () => void
   onAddMarker: () => void
+  noun?: string
 }) {
   const leftOff = bookmarks.find((b) => b.kind === 'leftOff')
   const markers = bookmarks.filter((b) => b.kind === 'marker')
@@ -34,7 +36,7 @@ export function MarkersList({
   return (
     <div className="thin-scroll flex-1 overflow-y-auto border-t border-[var(--border)] px-2 py-2">
       <div className="flex gap-1 px-1 pb-2">
-        <button className="ui-btn !h-7 flex-1 justify-center !px-1.5 !text-[12px]" title="Mark the paragraph at the cursor. The script opens here next time." onClick={onMarkLeftOff}>
+        <button className="ui-btn !h-7 flex-1 justify-center !px-1.5 !text-[12px]" title={`Mark the paragraph at the cursor. The ${noun} opens here next time.`} onClick={onMarkLeftOff}>
           <Bookmark size={13} /> {leftOff ? 'Move left-off' : 'Left off here'}
         </button>
         <button className="ui-btn !h-7 flex-1 justify-center !px-1.5 !text-[12px]" title="Add a named marker at the cursor" onClick={onAddMarker}>
@@ -71,7 +73,7 @@ export function MarkersList({
       )}
       {!leftOff && !markers.length && (
         <p className="px-2 py-3 text-[12.5px] leading-relaxed text-[var(--muted)]">
-          Put your cursor in the script, then mark where you left off (the script opens there next time) or add a named marker to jump back to. You can also right-click a line.
+          Put your cursor in the {noun}, then mark where you left off (the {noun} opens there next time) or add a named marker to jump back to. You can also right-click a line.
         </p>
       )}
     </div>
