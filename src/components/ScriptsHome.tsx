@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, History, LayoutGrid, List, PenLine, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, History, LayoutGrid, List, PenLine, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 import { buildScriptFile, buildZip, defaultExportOptions, jsonToBlocks, type DocumentFormat, type ScriptFormat } from '../lib/exportFiles'
 import { blockText, paginate } from '../lib/layout'
@@ -11,7 +11,7 @@ import type { Script } from '../lib/types'
 import { countWords, documentText } from '../lib/document'
 import { safeName } from '../lib/download'
 import { DocumentExport } from './DocumentExport'
-import { CardMenu, ContainerCard, ContainerIcon, ContainerMenu, MenuItem, MoveModal, NameModal, NewContainerCard, PagePreview, startFileDrag, useFileDrop, type PreviewLine } from './FileCards'
+import { CardMenu, ContainerCard, ContainerIcon, ContainerMenu, ContainerTile, MenuItem, MoveModal, NameModal, NewContainerCard, PagePreview, startFileDrag, useFileDrop, type PreviewLine } from './FileCards'
 import { KindIcon } from './FilesMenu'
 import { Modal, Popover, Toggle } from './Popover'
 
@@ -133,6 +133,10 @@ export function ScriptsHome({
   const wanted = onGo ? inside : ownInside
   const here = getContainer(library, wanted)
   const at = here ? wanted : undefined
+  /** What the page is titled after: the open project, also from a folder inside it, or a folder that stands on its own. */
+  const titledId = here?.parent ?? at
+  const titledContainer = getContainer(library, titledId)
+  const titled: ContainerRow | null = titledId && titledContainer ? { ...titledContainer, id: titledId } : null
   const [view, setView] = useState<'all' | 'projects' | 'files'>('all')
   const layoutKey = `${NS}:layout:${name}`
   const [layout, setLayoutState] = useState<Layout>(() => (localStorage.getItem(layoutKey) as Layout | null) ?? defaultLayout)
@@ -495,6 +499,35 @@ export function ScriptsHome({
       )}
       <div className="thin-scroll @container flex-1 overflow-auto p-4 sm:p-6">
         <div className="mx-auto max-w-6xl">
+          {here && titled && (
+            <header className="mb-5">
+              <Crumb onClick={() => goTo(undefined)} onDropFiles={(ids) => moveFiles(ids, undefined)}>
+                <span className="flex items-center gap-1 text-[13px]">
+                  <ArrowLeft size={13} /> {archiveView ? 'All archived files' : 'All files'}
+                </span>
+              </Crumb>
+              <div className="mt-1.5 flex items-center gap-3">
+                <ContainerTile id={titled.id} kind={titled.kind} large />
+                <h1 className={`min-w-0 leading-tight font-bold break-words ${name === 'home' ? 'text-[26px] sm:text-[34px]' : 'text-[22px] sm:text-[26px]'}`}>
+                  {here.parent ? (
+                    <Crumb title onClick={() => goTo(titled.id)} onDropFiles={(ids) => moveFiles(ids, titled.id)}>
+                      {titled.name}
+                    </Crumb>
+                  ) : (
+                    titled.name
+                  )}
+                </h1>
+                {!here.parent && <ContainerMenu c={titled} align="left" {...containerActions} />}
+              </div>
+              {here.parent && (
+                <h2 className="mt-2 flex min-w-0 items-center gap-2 pl-14 text-[17px] font-semibold">
+                  <ContainerIcon kind="folder" size={18} className="text-[var(--muted)]" /> <span className="min-w-0 break-words">{here.name}</span>
+                  <ContainerMenu c={{ ...here, id: at! }} align="left" {...containerActions} />
+                </h2>
+              )}
+            </header>
+          )}
+
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <input className="ui-input !w-64" placeholder="Search by title or author" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search files" />
             {atTop && (
@@ -590,27 +623,6 @@ export function ScriptsHome({
               </Popover>
             </div>
           </div>
-
-          {here && (
-            <nav className="mb-1 flex min-w-0 flex-wrap items-center gap-1 text-[14px]" aria-label="Where you are">
-              <Crumb onClick={() => goTo(undefined)} onDropFiles={(ids) => moveFiles(ids, undefined)}>
-                {archiveView ? 'Archive' : 'All files'}
-              </Crumb>
-              {here.parent && (
-                <>
-                  <ChevronRight size={14} className="flex-none text-[var(--faint)]" />
-                  <Crumb onClick={() => goTo(here.parent)} onDropFiles={(ids) => moveFiles(ids, here.parent)}>
-                    {getContainer(library, here.parent)?.name}
-                  </Crumb>
-                </>
-              )}
-              <ChevronRight size={14} className="flex-none text-[var(--faint)]" />
-              <h1 className="flex min-w-0 items-center gap-1.5 px-1 font-semibold">
-                <ContainerIcon kind={here.kind} size={16} className="text-[var(--muted)]" /> <span className="truncate">{here.name}</span>
-              </h1>
-              <ContainerMenu c={{ ...here, id: at! }} align="left" {...containerActions} />
-            </nav>
-          )}
 
           {/* One fixed-height line, so ticking a file doesn't move the list. */}
           <div className="sticky -top-4 z-10 mb-2 flex min-h-10 flex-wrap items-center gap-1.5 bg-[var(--app)] py-1 text-[12px] sm:-top-6">
@@ -999,10 +1011,10 @@ export function ScriptsHome({
   )
 }
 
-function Crumb({ onClick, onDropFiles, children }: { onClick: () => void; onDropFiles: (ids: string[]) => void; children: ReactNode }) {
+function Crumb({ title = false, onClick, onDropFiles, children }: { title?: boolean; onClick: () => void; onDropFiles: (ids: string[]) => void; children: ReactNode }) {
   const { over, handlers } = useFileDrop(onDropFiles)
   return (
-    <button {...handlers} className={`max-w-60 truncate rounded px-1 text-[var(--muted)] hover:text-[var(--accent)] ${over ? 'ring-2 ring-[var(--accent)]' : ''}`} onClick={onClick}>
+    <button {...handlers} className={`rounded text-left hover:text-[var(--accent)] ${title ? 'max-w-full break-words' : 'text-[var(--muted)]'} ${over ? 'ring-2 ring-[var(--accent)]' : ''}`} onClick={onClick}>
       {children}
     </button>
   )
