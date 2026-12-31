@@ -296,7 +296,18 @@ export interface Note {
   id: string
   title: string
   body: string
+  /** What kind of note it is. Missing when it has no label. */
+  label?: NoteLabel
 }
+
+export type NoteLabel = 'scrap' | 'note' | 'comment' | 'idea'
+
+export const NOTE_LABELS: { id: NoteLabel; name: string; color: string }[] = [
+  { id: 'scrap', name: 'Scrap', color: '#e5484d' },
+  { id: 'note', name: 'Note', color: '#3e63dd' },
+  { id: 'comment', name: 'Comment', color: '#8e4ec6' },
+  { id: 'idea', name: 'Idea', color: '#2f9e64' },
+]
 
 export type NoteTab = 'characters' | 'locations' | 'general'
 
