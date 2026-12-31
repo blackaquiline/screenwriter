@@ -25,6 +25,7 @@ import { adminPage, esc } from './admin'
 import { deleteUserScripts, handleCloud, renameUserScripts, usageByUser, type D1 } from './cloud'
 import { deleteUserDictionary, handleDictionary, renameUserDictionary } from './dictionary'
 import { EMBED_HEAD } from './embed'
+import { landingFooter } from './legal'
 import { handleThesaurus } from './thesaurus'
 import { handleWordHippo } from './wordhippo'
 import {
@@ -122,8 +123,9 @@ const fromElsewhere = (request: Request) => {
 const slowDown = () => new Promise((r) => setTimeout(r, 800)) // makes guessing passwords slow
 
 function landingPage(signedIn = false): string {
-  // Signed-in visitors (who reach this from the app's Tools menu) get a link back to their scripts.
-  return signedIn ? LANDING.replace(/href="\/login">Sign in</g, 'href="/">My scripts<') : LANDING
+  // Signed-in visitors (who reach this from the app's Tools menu or the Home page's footer) get a link back to their scripts.
+  const page = LANDING.replace('<!--footer-->', () => landingFooter())
+  return signedIn ? page.replace(/href="\/login">Sign in</g, 'href="/">My scripts<') : page
 }
 
 /** SAMEORIGIN, not DENY: the app shows the account, admin and sign-in pages in its Account window. Other sites still can't frame them. */
@@ -697,5 +699,5 @@ footer{border-top:1px solid var(--line);color:var(--muted);font-size:13px;text-a
   <div><h3>Outline visually</h3><p>A beat board of index cards by act, a stash for cut scenes, and notes for characters and locations.</p></div>
   <div><h3>Take it anywhere</h3><p>Export PDF, Fountain or Final Draft files. Import Final Draft and Fountain, or paste from other apps.</p></div>
 </section>
-<footer>WP Screenwriter · Your scripts stay in your browser unless you download or back them up.</footer>
+<!--footer-->
 </body></html>`

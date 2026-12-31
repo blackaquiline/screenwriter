@@ -53,6 +53,9 @@ export function Modal({ title, onClose, children, width = 480 }: { title: string
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 p-4" onMouseDown={onClose}>
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className="max-h-[90vh] overflow-auto rounded-xl border border-[var(--border)] bg-[var(--panel)] shadow-2xl thin-scroll"
         style={{ width }}
         onMouseDown={(e) => e.stopPropagation()}
