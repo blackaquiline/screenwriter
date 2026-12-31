@@ -31,6 +31,7 @@ export function FindReplace({
   replaceMode,
   focusKey,
   names,
+  document = false,
   onClose,
   onToast,
 }: {
@@ -40,10 +41,12 @@ export function FindReplace({
   /** Changes each time the panel is asked to open, to refocus the find box. */
   focusKey: number
   names: string[]
+  /** Searching a general document: no element types or speakers. */
+  document?: boolean
   onClose: () => void
   onToast: (msg: string) => void
 }) {
-  const [query, setQuery] = useState<SearchQuery>(saved.query)
+  const [query, setQuery] = useState<SearchQuery>(document ? { ...saved.query, elements: [], speaker: null, cueNameOnly: false } : saved.query)
   const [replace, setReplace] = useState(saved.replace)
   const [preserveCase, setPreserveCase] = useState(saved.preserveCase)
   const [showReplace, setShowReplace] = useState(replaceMode)
@@ -208,7 +211,7 @@ export function FindReplace({
             <button
               type="button"
               className={`ui-icon-btn !h-7 !w-7 ${showFilters ? 'active' : ''} relative`}
-              title="Filters: element types, speaker, range"
+              title={document ? 'Filters: range' : 'Filters: element types, speaker, range'}
               aria-label="Filters"
               aria-pressed={showFilters}
               onClick={() => setShowFilters((v) => !v)}
@@ -264,7 +267,7 @@ export function FindReplace({
 
           {showFilters && (
             <div className="space-y-2 border-t border-[var(--border)] pt-2">
-              <div>
+              {!document && <div>
                 <div className="mb-1 text-[11px] font-semibold text-[var(--muted)] uppercase">Look in</div>
                 <div className="flex flex-wrap gap-1">
                   <button type="button" className={`find-chip ${query.elements.length === 0 ? 'on' : ''}`} onClick={() => set({ elements: [] })}>
@@ -289,9 +292,9 @@ export function FindReplace({
                     In cues, match the name only (skip V.O., O.S., CONT'D)
                   </label>
                 )}
-              </div>
+              </div>}
               <div className="grid grid-cols-2 gap-2">
-                <label className="block">
+                {!document && <label className="block">
                   <span className="mb-1 block text-[11px] font-semibold text-[var(--muted)] uppercase">Spoken by</span>
                   <select className="ui-input !py-1" value={query.speaker ?? ''} onChange={(e) => set({ speaker: e.target.value || null })}>
                     <option value="">Anyone</option>
@@ -301,12 +304,12 @@ export function FindReplace({
                       </option>
                     ))}
                   </select>
-                </label>
+                </label>}
                 <label className="block">
                   <span className="mb-1 block text-[11px] font-semibold text-[var(--muted)] uppercase">Range</span>
                   <select className="ui-input !py-1" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-                    <option value="script">Whole script</option>
-                    <option value="scene">Current scene</option>
+                    <option value="script">{document ? 'Whole document' : 'Whole script'}</option>
+                    {!document && <option value="scene">Current scene</option>}
                     <option value="selection" disabled={!selRange}>
                       Selected text
                     </option>

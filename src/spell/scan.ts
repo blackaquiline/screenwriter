@@ -96,9 +96,24 @@ function tokenize(text: string, type: ElementType): { tokens: Token[]; names: st
   return { tokens, names }
 }
 
-function analyze(node: PMNode, prevType: ElementType | null): BlockInfo {
+/**
+ * The paragraphs in one top-level block, with their offset inside it. A screenplay element is
+ * its own paragraph (offset 0); a document's lists, quotes and tables hold several.
+ */
+function paragraphsIn(block: PMNode): { node: PMNode; offset: number; nested: boolean }[] {
+  if (block.isTextblock) return [{ node: block, offset: 0, nested: false }]
+  const out: { node: PMNode; offset: number; nested: boolean }[] = []
+  block.descendants((node, pos) => {
+    if (node.isTextblock) out.push({ node, offset: pos + 1, nested: true })
+    return !node.isTextblock
+  })
+  return out
+}
+
+function analyze(node: PMNode, prevType: ElementType | null, nested = false): BlockInfo {
   let info = cache.get(node)
-  const type = (node.attrs.type as ElementType) ?? 'action'
+  // List items and table cells often start in lowercase, which only the rules for dialogue allow.
+  const type = nested ? 'dialogue' : ((node.attrs.type as ElementType) ?? 'action')
   if (!info) {
     const text = blockText(node)
     const { tokens, names } = tokenize(text, type)
@@ -133,10 +148,12 @@ export interface DocNames {
 export function scriptNames(doc: PMNode, cast: string[] = []): DocNames {
   const all = [...cast]
   let prevType: ElementType | null = null
-  doc.forEach((node) => {
-    const info = analyze(node, prevType)
-    prevType = info.type
-    all.push(...info.names)
+  doc.forEach((block) => {
+    for (const { node, nested } of paragraphsIn(block)) {
+      const info = analyze(node, nested ? null : prevType, nested)
+      prevType = nested ? null : info.type
+      all.push(...info.names)
+    }
   })
   const words = nameWords(all)
   return { words, sig: [...words].sort().join(' ') }
@@ -153,8 +170,8 @@ export interface CheckOptions {
  */
 export function blockIssues(doc: PMNode, index: number, base: number, names: DocNames, opts: CheckOptions): Issue[] {
   const prev = index > 0 ? doc.child(index - 1) : null
-  const info = analyze(doc.child(index), prev ? ((prev.attrs.type as ElementType) ?? 'action') : null)
-  return issuesOf(info, base, names, opts)
+  const prevType = prev?.isTextblock ? ((prev.attrs.type as ElementType) ?? 'action') : null
+  return paragraphsIn(doc.child(index)).flatMap(({ node, offset, nested }) => issuesOf(analyze(node, nested ? null : prevType, nested), base + offset, names, opts))
 }
 
 function issuesOf(info: BlockInfo, base: number, names: DocNames, opts: CheckOptions): Issue[] {
@@ -201,10 +218,12 @@ export function collectIssues(doc: PMNode, opts: CheckOptions & { cast?: string[
   const names = scriptNames(doc, opts.cast)
   const out: Issue[] = []
   let prevType: ElementType | null = null
-  doc.forEach((node, offset) => {
-    const info = analyze(node, prevType)
-    prevType = info.type
-    out.push(...issuesOf(info, offset + 1, names, opts))
+  doc.forEach((block, at) => {
+    for (const { node, offset, nested } of paragraphsIn(block)) {
+      const info = analyze(node, nested ? null : prevType, nested)
+      prevType = nested ? null : info.type
+      out.push(...issuesOf(info, at + offset + 1, names, opts))
+    }
   })
   return out
 }

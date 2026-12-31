@@ -5,11 +5,13 @@ import { Modal } from './Popover'
 
 export function DriveModal({
   lastBackup,
+  document = false,
   onBackup,
   onRestore,
   onClose,
 }: {
   lastBackup?: number
+  document?: boolean
   onBackup: () => Promise<void>
   onRestore: (json: string) => void
   onClose: () => void
@@ -80,8 +82,8 @@ export function DriveModal({
   return (
     <Modal title="Back up to Google Drive" onClose={onClose} width={520}>
       <p className="text-[13px] leading-relaxed text-[var(--muted)]">
-        Saves this script to a <b>Screenwriter Backups</b> folder in your Google Drive, as a full backup (.screenwriter.json, with board, stash, notes and comments) and a
-        .fountain copy. Backing up again updates the same files, and Drive keeps earlier versions.
+        Saves this {document ? 'document' : 'script'} to a <b>Screenwriter Backups</b> folder in your Google Drive, as a full backup ({document ? '.screenwriter.json, with notes and comments' : '.screenwriter.json, with board, stash, notes and comments'}) and a{' '}
+        {document ? 'Word' : '.fountain'} copy. Backing up again updates the same files, and Drive keeps earlier versions.
       </p>
       <div className="mt-4 flex items-center gap-2">
         <button className="ui-btn !h-10 !bg-[var(--accent)] !px-4 !text-white" disabled={!!busy} onClick={() => run('backup', onBackup)}>

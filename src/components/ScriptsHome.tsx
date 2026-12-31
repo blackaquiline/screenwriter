@@ -9,6 +9,10 @@ import { loadPdf, pdfErrorMessage } from '../lib/pdfLoader'
 import { coverFor } from '../lib/cover'
 import { FREE_MODE, cloudQueue, deleteScript, lastExported, listScripts, loadScript, markExported } from '../lib/storage'
 import type { Block, ElementType, Run, Script } from '../lib/types'
+import { countWords, documentText } from '../lib/document'
+import { safeName } from '../lib/download'
+import { DocumentExport } from './DocumentExport'
+import { KindIcon } from './FilesMenu'
 import { Modal, Toggle } from './Popover'
 
 type JNode = { type?: string; text?: string; attrs?: Record<string, unknown>; marks?: { type: string; attrs?: Record<string, unknown> }[]; content?: JNode[] }
@@ -38,6 +42,7 @@ function jsonToBlocks(doc: unknown): Block[] {
 }
 
 interface Row {
+  kind?: 'document'
   id: string
   title: string
   author: string
@@ -49,6 +54,18 @@ interface Row {
 }
 
 function details(s: Script): Row {
+  if (s.kind === 'document')
+    return {
+      kind: 'document',
+      id: s.id,
+      title: s.titlePage.title || 'Untitled',
+      author: s.titlePage.author,
+      pages: s.pages ?? 1,
+      scenes: 0,
+      words: countWords(documentText(s.content)),
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+    }
   const blocks = jsonToBlocks(s.content)
   const text = blocks.map(blockText).join(' ')
   return {
@@ -71,12 +88,10 @@ const when = (t: number) => {
   return sameDay ? `Today, ${time}` : `${d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`
 }
 
-const safeName = (s: string) => (s || 'screenplay').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'screenplay'
-
 type SortKey = 'title' | 'pages' | 'updatedAt'
 
 /**
- * The scripts homepage: every script this person has, with its length and when it was last
+ * The files homepage: every script and document this person has, with its length and when it was last
  * changed, plus export and delete. Scripts live in this browser; for signed-in people they are
  * also saved to the site (and scripts saved from other computers are pulled in when the app opens),
  * so this list covers both.
@@ -95,7 +110,7 @@ export function ScriptsHome({
   /** The open script with its latest, possibly unsaved, typing. */
   getCurrent: () => Script
   onOpen: (s: Script) => void
-  onNew: () => void
+  onNew: (kind: 'script' | 'document') => void
   onImport: () => void
   onDeleted: (id: string) => void
   download: (name: string, blob: Blob) => Promise<void> | void
@@ -105,6 +120,7 @@ export function ScriptsHome({
   const [cloud, setCloud] = useState<CloudStatus>(getCloudStatus)
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'updatedAt', desc: true })
   const [query, setQuery] = useState('')
+  const [show, setShow] = useState<'all' | 'script' | 'document'>('all')
   const [exporting, setExporting] = useState<Script | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Row | null>(null)
 
@@ -125,13 +141,13 @@ export function ScriptsHome({
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const list = q ? rows.filter((r) => `${r.title} ${r.author}`.toLowerCase().includes(q)) : rows
+    const list = rows.filter((r) => (show === 'all' || (r.kind ?? 'script') === show) && (!q || `${r.title} ${r.author}`.toLowerCase().includes(q)))
     const dir = sort.desc ? -1 : 1
     return [...list].sort((a, b) => {
       if (sort.key === 'title') return dir * a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
       return dir * (a[sort.key] - b[sort.key])
     })
-  }, [rows, query, sort])
+  }, [rows, query, sort, show])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -172,16 +188,19 @@ export function ScriptsHome({
   )
 
   return (
-    <div className="fixed inset-0 z-[90] flex flex-col bg-[var(--app)] text-[var(--text)]" role="dialog" aria-label="Your scripts">
+    <div className="fixed inset-0 z-[90] flex flex-col bg-[var(--app)] text-[var(--text)]" role="dialog" aria-label="Your scripts and documents">
       <header className="flex h-12 flex-none items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)] px-3">
         <FileText size={16} className="text-[var(--muted)]" />
-        <h1 className="text-[15px] font-semibold">Your scripts</h1>
+        <h1 className="text-[15px] font-semibold">Your scripts and documents</h1>
         <span className="text-[12px] text-[var(--muted)]">{rows.length}</span>
         <div className="flex-1" />
         <button className="ui-btn" onClick={onImport}>
           <Upload size={14} /> Import
         </button>
-        <button className="ui-btn !bg-[var(--accent)] !text-white" onClick={onNew}>
+        <button className="ui-btn border border-[var(--border)]" onClick={() => onNew('document')}>
+          <Plus size={14} /> New document
+        </button>
+        <button className="ui-btn !bg-[var(--accent)] !text-white" onClick={() => onNew('script')}>
           <Plus size={14} /> New script
         </button>
         <button className="ui-icon-btn" title="Back to writing (Esc)" aria-label="Close" onClick={onClose}>
@@ -192,13 +211,20 @@ export function ScriptsHome({
       <div className="thin-scroll flex-1 overflow-auto p-4 sm:p-6">
         <div className="mx-auto max-w-5xl">
           <div className="mb-3 flex flex-wrap items-center gap-3">
-            <input className="ui-input !w-64" placeholder="Search by title or author" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search scripts" />
+            <input className="ui-input !w-64" placeholder="Search by title or author" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search files" />
+            <div className="flex rounded-lg bg-[var(--hover)] p-0.5" role="group" aria-label="Show">
+              {(['all', 'script', 'document'] as const).map((k) => (
+                <button key={k} aria-pressed={show === k} className={`rounded-md px-2.5 py-1 text-[12px] font-medium ${show === k ? 'bg-[var(--panel)] shadow-sm' : 'text-[var(--muted)]'}`} onClick={() => setShow(k)}>
+                  {k === 'all' ? 'All' : k === 'script' ? 'Scripts' : 'Documents'}
+                </button>
+              ))}
+            </div>
             <span className="text-[12px] text-[var(--muted)]">
               {CLOUD_ENABLED
-                ? 'Your scripts are saved in this browser and to the site, so they follow you to other computers.'
+                ? 'Your files are saved in this browser and to the site, so they follow you to other computers.'
                 : FREE_MODE
-                  ? 'Free version: scripts are kept in this browser only. Export copies to keep them safe.'
-                  : 'Scripts are saved in this browser.'}
+                  ? 'Free version: files are kept in this browser only. Export copies to keep them safe.'
+                  : 'Files are saved in this browser.'}
             </span>
           </div>
 
@@ -223,22 +249,23 @@ export function ScriptsHome({
                     <tr key={r.id} className={`border-b border-[var(--border)] last:border-0 hover:bg-[var(--hover)] ${open ? 'bg-[var(--panel-2)]' : ''}`}>
                       <td className="max-w-0 px-3 py-2.5">
                         <button
-                          className="block w-full truncate text-left font-medium hover:text-[var(--accent)]"
+                          className="flex w-full items-center gap-2 text-left font-medium hover:text-[var(--accent)]"
                           title={`Open ${r.title}`}
                           onClick={() => {
                             const s = load(r.id)
                             if (s) onOpen(s)
                           }}
                         >
-                          {r.title}
-                          {open && <span className="ml-2 rounded bg-[var(--accent-soft)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--accent)]">Open</span>}
+                          <KindIcon kind={r.kind} className="text-[var(--muted)]" />
+                          <span className="truncate">{r.title}</span>
+                          {open && <span className="flex-none rounded bg-[var(--accent-soft)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--accent)]">Open</span>}
                         </button>
-                        <span className="block truncate text-[11.5px] text-[var(--muted)]">
-                          {[r.author && `by ${r.author}`, `${r.words.toLocaleString()} words`, `created ${new Date(r.createdAt).toLocaleDateString()}`].filter(Boolean).join(' · ')}
+                        <span className="block truncate pl-[22px] text-[11.5px] text-[var(--muted)]">
+                          {[r.kind === 'document' ? 'Document' : 'Script', r.author && `by ${r.author}`, `${r.words.toLocaleString()} words`, `created ${new Date(r.createdAt).toLocaleDateString()}`].filter(Boolean).join(' · ')}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 tabular-nums">{r.pages}</td>
-                      <td className="hidden px-3 py-2.5 tabular-nums md:table-cell">{r.scenes}</td>
+                      <td className="hidden px-3 py-2.5 tabular-nums md:table-cell">{r.kind === 'document' ? '' : r.scenes}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap" title={new Date(r.updatedAt).toLocaleString()}>
                         {when(r.updatedAt)}
                       </td>
@@ -251,7 +278,7 @@ export function ScriptsHome({
                         <div className="flex justify-end gap-1">
                           <button
                             className="ui-btn !h-7"
-                            title="Export as PDF, Final Draft or Fountain"
+                            title={r.kind === 'document' ? 'Export as PDF, Word or plain text' : 'Export as PDF, Final Draft or Fountain'}
                             onClick={() => {
                               const s = load(r.id)
                               if (s) setExporting(s)
@@ -261,7 +288,7 @@ export function ScriptsHome({
                           </button>
                           <button
                             className="ui-icon-btn !h-7 !w-7 hover:!text-[#e5484d]"
-                            title={canDelete ? 'Delete script' : 'Open another script before deleting this one'}
+                            title={canDelete ? `Delete ${r.kind ?? 'script'}` : 'Open another file before deleting this one'}
                             aria-label={`Delete ${r.title}`}
                             disabled={!canDelete}
                             style={canDelete ? undefined : { opacity: 0.35, cursor: 'not-allowed' }}
@@ -277,7 +304,7 @@ export function ScriptsHome({
                 {!shown.length && (
                   <tr>
                     <td colSpan={6} className="px-3 py-10 text-center text-[var(--muted)]">
-                      {rows.length ? 'No scripts match your search.' : 'No scripts yet.'}
+                      {rows.length ? 'Nothing matches your search.' : 'No files yet.'}
                     </td>
                   </tr>
                 )}
@@ -287,7 +314,18 @@ export function ScriptsHome({
         </div>
       </div>
 
-      {exporting && (
+      {exporting?.kind === 'document' && (
+        <DocumentExport
+          getScript={() => exporting}
+          onDone={() => {
+            markExported(exporting.id)
+            setTick((n) => n + 1)
+          }}
+          download={download}
+          onClose={() => setExporting(null)}
+        />
+      )}
+      {exporting && exporting.kind !== 'document' && (
         <ExportScriptModal
           script={exporting}
           onClose={() => setExporting(null)}
@@ -300,7 +338,7 @@ export function ScriptsHome({
       )}
 
       {confirmDelete && (
-        <Modal title="Delete script?" onClose={() => setConfirmDelete(null)} width={420}>
+        <Modal title={confirmDelete.kind === 'document' ? 'Delete document?' : 'Delete script?'} onClose={() => setConfirmDelete(null)} width={420}>
           <p className="text-[13.5px] leading-relaxed">
             <strong>{confirmDelete.title}</strong> ({confirmDelete.pages} {confirmDelete.pages === 1 ? 'page' : 'pages'}, last changed {when(confirmDelete.updatedAt)}) will be deleted
             {CLOUD_ENABLED ? ' from this browser and from your cloud saves on every computer.' : ' from this browser.'}

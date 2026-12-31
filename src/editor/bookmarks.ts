@@ -53,7 +53,7 @@ function blockAt(editor: Editor, at?: number): { node: PMNode; pos: number } | n
   if ($pos.depth < 1) return null
   const pos = $pos.before(1)
   const node = editor.state.doc.nodeAt(pos)
-  return node && node.type.name === 'block' ? { node, pos } : null
+  return node && 'leftOff' in node.attrs ? { node, pos } : null
 }
 
 /** Put the left-off mark on the paragraph at the cursor (or at `at`). Only one exists per script. */
@@ -129,7 +129,7 @@ export function goToBookmark(editor: Editor, id: string, behavior: ScrollBehavio
   if (!m) return false
   const node = editor.state.doc.nodeAt(m.pos)!
   const { view } = editor
-  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, m.pos + 1 + node.content.size)))
+  view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(m.pos + 1 + node.content.size), -1)))
   view.focus()
   const dom = view.nodeDOM(m.pos) as HTMLElement | null
   dom?.scrollIntoView({ block: 'center', behavior })

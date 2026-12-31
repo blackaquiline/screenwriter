@@ -48,17 +48,17 @@ export function CloudButton({ scriptId, onChange }: { scriptId: string; onChange
         <div className="p-2 text-[13px] leading-snug">
           <div className="mb-1 font-semibold">Saved to your account</div>
           <p className="mb-2 text-[var(--muted)]">
-            Your scripts are saved in this browser and sent to the site about once a minute, so you can open them on any computer where you sign in.
+            Your scripts and documents are saved in this browser and sent to the site about once a minute, so you can open them on any computer where you sign in.
           </p>
           {st.message && <p className={`mb-2 rounded-md px-2 py-1.5 ${problem || st.state === 'offline' ? 'bg-[#e5484d1a] text-[#e5484d]' : 'bg-[var(--panel-2)]'}`}>{st.message}</p>}
           <div className="mb-2 space-y-0.5 text-[var(--muted)]">
             <div>
               Last saved to the site: <b className="text-[var(--text)]">{ago(st.lastSync)}</b>
             </div>
-            <div>This script: {thisOne ? 'on the site' : 'not on the site yet'}</div>
+            <div>This file: {thisOne ? 'on the site' : 'not on the site yet'}</div>
             {st.usage && st.limits && (
               <div>
-                Using {st.usage.scripts} of {st.limits.maxScripts} scripts, {size(st.usage.bytes)} of {size(st.limits.maxUserBytes)}
+                Using {st.usage.scripts} of {st.limits.maxScripts} files, {size(st.usage.bytes)} of {size(st.limits.maxUserBytes)}
               </div>
             )}
           </div>

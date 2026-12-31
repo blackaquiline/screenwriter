@@ -21,7 +21,7 @@ export function altPreview(alt: Alt): string {
 /** Keep a copy of the paragraph as it is now, so it can be rewritten and swapped back. */
 export function saveAlt(editor: Editor, blockPos: number): boolean {
   const node = editor.state.doc.nodeAt(blockPos)
-  if (!node || node.type.name !== 'block' || !node.content.size) return false
+  if (!node || !node.isTextblock || !('alts' in node.attrs) || !node.content.size) return false
   const current = node.content.toJSON() as Alt
   const alts = [...altsOf(editor, blockPos), current]
   editor.view.dispatch(editor.state.tr.setNodeMarkup(blockPos, undefined, { ...node.attrs, alts }))
