@@ -52,6 +52,7 @@ Signed-in people's scripts are also saved to the site (the `CLOUD` D1 database),
 
 Signed-in people land on the Home page: a grid (or list) of their projects, folders and files. The Files tab of the Account window shows the same list (`src/components/ScriptsHome.tsx`). The address says what is showing (`#in=<id>` for a project or folder, `#file=<id>` for an open file), so Back and refresh work. The free version has projects and folders in its file list, but no Home page.
 
+- "Currently working on", above All files, features the scripts and documents marked with "Mark as working on" in a file's menu. Each shows its title page (or first page) and details. The marks are stored with the projects and folders, not in the files, so they follow the person to other computers. An archived file leaves the section and returns to it when restored.
 - Projects hold files and folders. A folder can be in a project or stand on its own, but not inside another folder.
 - Which file is where is stored apart from the files (`src/lib/library.ts`, the `library` table), so moving a file never changes it. When two computers both made changes, they are combined and the newest change to each project, folder or file's place wins.
 - Deleting a project or folder never deletes files. Files in a folder go to its project, and files in a project go back to no project.

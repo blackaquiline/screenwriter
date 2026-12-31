@@ -10,7 +10,7 @@ function unsavedFiles() {
   const dirty = cloudQueue.dirty()
   const onSite = new Set(getCloudStatus().cloudIds ?? [])
   const files: { id: string; title: string }[] = listScripts().filter((m) => dirty.has(m.id) || !onSite.has(m.id))
-  return librarySync.get().dirty ? [{ id: 'library', title: 'Your projects and folders (which files are in them)' }, ...files] : files
+  return librarySync.get().dirty ? [{ id: 'library', title: 'Your projects and folders (which files are in them, and which are marked as working on)' }, ...files] : files
 }
 
 /**

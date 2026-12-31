@@ -31,7 +31,8 @@ export function jsonToBlocks(doc: unknown): Block[] {
         runs.push(r)
       }
     }
-    return { type: ((node.attrs?.type as ElementType) ?? 'action') as ElementType, runs }
+    const type = (node.attrs?.type as ElementType) ?? 'action'
+    return type === 'character' && node.attrs?.dual ? { type, runs, dual: true } : { type, runs }
   })
 }
 

@@ -33,8 +33,7 @@ import {
 import { documentSchema } from '../editor/document/extensions'
 import { compressImage } from './cover'
 import { closestFont } from './docFonts'
-import { DOC_STYLES, geometryOf, headerFooter, hfInset, normalizeDocSettings, styleOf, toPoints, type DocNode, type Zones } from './document'
-import { withoutComments } from './docPdf'
+import { DOC_STYLES, geometryOf, headerFooter, hfInset, normalizeDocSettings, styleOf, toPoints, withoutComments, type DocNode, type Zones } from './document'
 import { parseColor } from './pdf'
 import type { DocSettings, Script } from './types'
 

@@ -1194,3 +1194,10 @@ body {
 }
 .doc-hf > span { overflow: hidden; text-overflow: ellipsis; }
 .doc-hf > span:last-child { text-align: right; }
+
+/* The first page of a document as a small picture on Home (PageThumbnail.tsx). */
+.doc-thumb img {
+  display: inline-block;
+  max-height: var(--content-h);
+  vertical-align: bottom;
+}

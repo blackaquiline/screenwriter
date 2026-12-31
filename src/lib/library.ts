@@ -83,6 +83,12 @@ export function placeFiles(moves: { id: string; in?: string }[]) {
     })
 }
 
+/** Mark files as currently being worked on, or take the mark off. */
+export const setWorkingOn = (ids: string[], on: boolean) =>
+  edit((lib) => {
+    for (const id of ids) lib.working[id] = { on, at: after(lib.working[id]?.at) }
+  })
+
 /** For a file that was just made: put it where it belongs. Never stops the file from opening. */
 export function placeNewFile(id: string, container: string | undefined) {
   if (!container) return
