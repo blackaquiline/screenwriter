@@ -1,5 +1,6 @@
 /** The account page at /account, where signed-in people change their own username and password. */
 import { esc } from './admin'
+import { EMBED_HEAD } from './embed'
 
 export interface AccountView {
   name: string
@@ -96,7 +97,7 @@ input{width:100%;font:15px/1.3 inherit;padding:9px 11px;border-radius:8px;border
 button{margin-top:18px;height:38px;padding:0 16px;border-radius:8px;border:0;background:var(--accent);color:#fff;font:600 14px inherit;cursor:pointer;white-space:nowrap}button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);margin-left:6px}
 .notice{border-radius:10px;padding:10px 12px;margin:4px 0 8px;font-size:14px}.notice.ok{background:color-mix(in srgb,var(--green) 14%,transparent)}.notice.err{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
 code{font:14px "Courier Prime","Courier New",monospace;background:color-mix(in srgb,var(--ink) 8%,transparent);padding:2px 6px;border-radius:5px}
-</style></head><body>
+</style>${EMBED_HEAD}</head><body>
 <header><span class="logo">WP SCREENWRITER</span><span class="muted">Account</span>
 <nav><a href="/">Back to my scripts</a><a href="/logout">Sign out</a></nav></header>
 <main>

@@ -20,7 +20,8 @@ import { isMac, MOD } from './components/Modals'
 import { NotesPanel } from './components/NotesPanel'
 import { Modal, Popover } from './components/Popover'
 import { DailyGoal, SprintTimer } from './components/Productivity'
-import { ScriptsHome } from './components/ScriptsHome'
+import { ScriptsHome, type FilesProps } from './components/ScriptsHome'
+import { AccountButton, AccountModal, accountReopening } from './components/AccountModal'
 import { SpellCheckPanel } from './components/SpellCheckPanel'
 import { ThesaurusPanel } from './components/ThesaurusPanel'
 import { stepZoom, ZoomControl, ZOOM_MAX, ZOOM_MIN } from './components/ZoomControl'
@@ -60,7 +61,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
     return window.innerWidth < 1100 ? { ...p, leftOpen: false, rightOpen: false } : p
   })
   const [focusMode, setFocusMode] = useState(false)
-  const [modal, setModal] = useState<'setup' | 'export' | 'help' | 'drafts' | 'drive' | 'home' | null>(null)
+  const [modal, setModal] = useState<'setup' | 'export' | 'help' | 'drafts' | 'drive' | 'home' | 'account' | null>(accountReopening() ? 'account' : null)
   const [find, setFind] = useState<{ replace: boolean; key: number } | null>(null)
   const [spellOpen, setSpellOpen] = useState(false)
   const [link, setLink] = useState<{ href: string; text: string; needsText: boolean } | null>(null)
@@ -538,6 +539,28 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
   }, [modal, link, find, focusMode, editor, openFind, openSpelling, openLink, addComment, setZoom])
 
   if (!editor) return null
+  /** For the file list, on its own page and in the Account window. */
+  const files: FilesProps = {
+    currentId: script.id,
+    getCurrent: current,
+    onOpen: (s) => {
+      setModal(null)
+      if (s.id !== script.id) openFile(s)
+    },
+    onNew: (kind) => openFile(kind === 'document' ? createDocument() : createScript('blank')),
+    onImport: () => {
+      setModal(null)
+      fileInput.current?.click()
+    },
+    onDeleted: (id) => {
+      if (id !== script.id) return
+      // Deleted the open document: open the next file, or a blank script if none are left.
+      openFile(nextFile())
+    },
+    onArchiveCurrent: (archivedAt) => update({ archivedAt }),
+    download,
+  }
+
   const first = headerFooter(settings, 1, pages).header
   const last = headerFooter(settings, pages, pages).footer
   const leftOff = bookmarks.find((b) => b.kind === 'leftOff')
@@ -578,6 +601,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
               onImport={() => fileInput.current?.click()}
               onToast={showToast}
             />
+            <AccountButton onClick={() => setModal('account')} />
             <div className="flex-1" />
             <Popover
               align="right"
@@ -788,29 +812,8 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
       )}
       {modal === 'drafts' && <DraftsModal scriptId={script.id} pages={pages} noun="document" getContent={() => editor.getJSON() as { content?: unknown[] }} onRestoreLine={restoreLine} onRestoreDraft={restoreDraft} onClose={() => setModal(null)} />}
       {modal === 'drive' && <DriveModal document lastBackup={script.drive?.lastBackup} onBackup={backupToDrive} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
-      {modal === 'home' && (
-        <ScriptsHome
-          currentId={script.id}
-          getCurrent={current}
-          onOpen={(s) => {
-            setModal(null)
-            if (s.id !== script.id) openFile(s)
-          }}
-          onNew={(kind) => openFile(kind === 'document' ? createDocument() : createScript('blank'))}
-          onImport={() => {
-            setModal(null)
-            fileInput.current?.click()
-          }}
-          onDeleted={(id) => {
-            if (id !== script.id) return
-            // Deleted the open document: open the next file, or a blank script if none are left.
-            openFile(nextFile())
-          }}
-          onArchiveCurrent={(archivedAt) => update({ archivedAt })}
-          download={download}
-          onClose={() => setModal(null)}
-        />
-      )}
+      {modal === 'home' && <ScriptsHome {...files} onClose={() => setModal(null)} />}
+      {modal === 'account' && <AccountModal files={files} onClose={() => setModal(null)} />}
 
       {toast && <div className="fixed bottom-12 left-1/2 z-[200] max-w-[90vw] -translate-x-1/2 rounded-lg bg-[#1d1f23] px-4 py-2.5 text-[13px] text-white shadow-xl">{toast}</div>}
     </div>

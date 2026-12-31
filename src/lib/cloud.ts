@@ -168,7 +168,11 @@ export async function flush(opts: { keepalive?: boolean; manual?: boolean } = {}
       if (res.status === 409) {
         // Changed on another computer too. Keep that version as a copy, then save this one.
         const theirs = await fetchScript(id)
-        if (theirs) {
+        if (theirs && sigOf(theirs) === sig) {
+          // Not another computer: this same version got there, but the page closed or reloaded before the answer came back.
+          cloudQueue.setSynced(id, { at: theirs.updatedAt, sig })
+          cloudQueue.clearDirty(id)
+        } else if (theirs) {
           const copy = normalizeScript({ ...theirs, id: newId(), drive: undefined, archivedAt: undefined })
           copy.titlePage = { ...copy.titlePage, title: `${theirs.titlePage.title || 'Untitled'} (from another computer)` }
           storeScript(copy)

@@ -97,6 +97,12 @@ await test('so does everyone else', async () => {
   assert.match((await boss.go('/admin')).text, /Reset authenticator/)
 })
 
+await test('only this site can show the account and admin pages in a frame, and only the admin gets /admin', async () => {
+  for (const path of ['/account', '/admin']) assert.equal((await boss.go(path)).headers.get('x-frame-options'), 'SAMEORIGIN')
+  assert.equal((await sam.go('/admin')).status, 403)
+  assert.equal((await sam.go('/admin', { action: 'create', username: 'eve', password: 'eves-password' })).status, 403)
+})
+
 await test('always HTTPS', async () => {
   const r = await boss.go('/')
   assert.equal(r.headers.get('strict-transport-security'), 'max-age=31536000')

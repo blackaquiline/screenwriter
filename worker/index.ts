@@ -24,6 +24,7 @@ import { accountPage, type AccountView } from './account'
 import { adminPage, esc } from './admin'
 import { deleteUserScripts, handleCloud, renameUserScripts, usageByUser, type D1 } from './cloud'
 import { deleteUserDictionary, handleDictionary, renameUserDictionary } from './dictionary'
+import { EMBED_HEAD } from './embed'
 import { handleThesaurus } from './thesaurus'
 import { handleWordHippo } from './wordhippo'
 import {
@@ -125,8 +126,9 @@ function landingPage(signedIn = false): string {
   return signedIn ? LANDING.replace(/href="\/login">Sign in</g, 'href="/">My scripts<') : LANDING
 }
 
+/** SAMEORIGIN, not DENY: the app shows the account, admin and sign-in pages in its Account window. Other sites still can't frame them. */
 const html = (body: string, status = 200, headers: Record<string, string> = {}) =>
-  new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', ...headers } })
+  new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN', ...headers } })
 
 /** The small centered card used for signing in, codes and signing out. "body" is trusted HTML. */
 function cardPage(title: string, body: string): string {
@@ -149,7 +151,7 @@ details{font-size:13px;color:var(--muted);margin-bottom:6px}summary{cursor:point
 a.go{display:grid;place-items:center;width:100%;margin-top:14px;height:44px;border-radius:9px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none}button.plain{background:none;border:1px solid var(--line);color:var(--ink);margin-top:14px}
 .note{text-align:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .err{background:#e5484d1a;color:#e5484d;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:6px}
-</style></head><body>
+</style>${EMBED_HEAD}</head><body>
 <div class="card">${body}</div></body></html>`
 }
 

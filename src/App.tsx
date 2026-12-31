@@ -56,7 +56,8 @@ import { Popover } from './components/Popover'
 import { AccountLinks, ThemeMenu } from './components/AppMenus'
 import { FilesMenu } from './components/FilesMenu'
 import { FreeBanner } from './components/FreeBanner'
-import { ScriptsHome } from './components/ScriptsHome'
+import { ScriptsHome, type FilesProps } from './components/ScriptsHome'
+import { AccountButton, AccountModal, accountReopening } from './components/AccountModal'
 import { DailyGoal, SprintTimer } from './components/Productivity'
 import { SceneNavigator, type NavTab, type SceneItem } from './components/SceneNavigator'
 import { SuggestionMenu } from './components/SuggestionMenu'
@@ -126,7 +127,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
     return p.view === 'script' ? { ...p, leftOpen: true, rightOpen: true } : p
   })
   const [focusMode, setFocusMode] = useState(false)
-  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | 'home' | null>(initialModal)
+  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | 'home' | 'account' | null>(initialModal ?? (accountReopening() ? 'account' : null))
   const [tableRead, setTableRead] = useState(false)
   const [find, setFind] = useState<{ replace: boolean; key: number } | null>(null)
   const [spellOpen, setSpellOpen] = useState(false)
@@ -1006,6 +1007,33 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
     return () => window.removeEventListener('keydown', onKey)
   }, [focusMode, modal, find, editor, openFind, addComment, openSpelling, setZoom])
 
+  /** For the file list, on its own page and in the Account window. */
+  const files: FilesProps = {
+    currentId: script.id,
+    getCurrent: currentScript,
+    onOpen: (s) => {
+      setModal(null)
+      if (s.id !== script.id) switchScript(s)
+    },
+    onNew: (kind) => {
+      setModal(null)
+      switchScript(kind === 'document' ? createDocument() : createScript('blank'))
+    },
+    onImport: () => {
+      setModal(null)
+      fileInput.current?.click()
+    },
+    onDeleted: (id) => {
+      setTick((t) => t + 1)
+      if (id === script.id) {
+        // Deleted the open script: open the next one, or a blank page if none are left.
+        switchScript(nextFile())
+      }
+    },
+    onArchiveCurrent: (archivedAt) => updateScript({ archivedAt }),
+    download,
+  }
+
   const showLeft = prefs.leftOpen && !focusMode
   const showRight = prefs.rightOpen && !focusMode
 
@@ -1033,6 +1061,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
             onImport={() => fileInput.current?.click()}
             onToast={showToast}
           />
+          <AccountButton onClick={() => setModal('account')} />
 
           <div className="mx-2 h-5 w-px bg-[var(--border)]" />
 
@@ -1397,34 +1426,8 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
           onClose={() => setModal(null)}
         />
       )}
-      {modal === 'home' && (
-        <ScriptsHome
-          currentId={script.id}
-          getCurrent={currentScript}
-          onOpen={(s) => {
-            setModal(null)
-            if (s.id !== script.id) switchScript(s)
-          }}
-          onNew={(kind) => {
-            setModal(null)
-            switchScript(kind === 'document' ? createDocument() : createScript('blank'))
-          }}
-          onImport={() => {
-            setModal(null)
-            fileInput.current?.click()
-          }}
-          onDeleted={(id) => {
-            setTick((t) => t + 1)
-            if (id === script.id) {
-              // Deleted the open script: open the next one, or a blank page if none are left.
-              switchScript(nextFile())
-            }
-          }}
-          onArchiveCurrent={(archivedAt) => updateScript({ archivedAt })}
-          download={download}
-          onClose={() => setModal(null)}
-        />
-      )}
+      {modal === 'home' && <ScriptsHome {...files} onClose={() => setModal(null)} />}
+      {modal === 'account' && <AccountModal files={files} onClose={() => setModal(null)} />}
       {modal === 'drive' && <DriveModal lastBackup={script.drive?.lastBackup} onBackup={backupToDrive} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
       {tableRead && editor && (
         <TableRead
