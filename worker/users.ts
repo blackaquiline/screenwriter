@@ -30,6 +30,8 @@ export interface UserRecord {
   lastLogin?: number
   /** Names this account had before, newest last. */
   formerNames?: string[]
+  /** The address this person proved is theirs with an emailed code. Sign-in codes go here. */
+  email?: string
 }
 
 const enc = new TextEncoder()
@@ -39,6 +41,9 @@ export const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,31}$/
 
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
 const randomB64 = (n: number) => b64(crypto.getRandomValues(new Uint8Array(n)))
+
+/** Goes into session cookies; giving an account a new one signs it out everywhere. */
+const newVer = () => randomB64(6).replace(/[^A-Za-z0-9]/g, 'x')
 
 async function derive(password: string, salt: string, iter: number): Promise<string> {
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits'])
@@ -70,13 +75,21 @@ export async function setPassword(kv: KV, name: string, password: string, existi
     salt,
     iter: ITERATIONS,
     hash: await derive(password, salt, ITERATIONS),
-    ver: randomB64(6).replace(/[^A-Za-z0-9]/g, 'x'),
+    ver: newVer(),
     createdAt: existing?.createdAt ?? Date.now(),
     lastLogin: existing?.lastLogin,
     formerNames: existing?.formerNames,
+    email: existing?.email,
   }
   await kv.put(`user:${name}`, JSON.stringify(rec))
   return rec
+}
+
+/** Save a verified email, or remove it (which also signs the person out everywhere). */
+export async function setEmail(kv: KV, rec: UserRecord, email: string | undefined): Promise<UserRecord> {
+  const next: UserRecord = { ...rec, email, ver: email ? rec.ver : newVer() }
+  await kv.put(`user:${rec.name}`, JSON.stringify(next))
+  return next
 }
 
 /** Why a name can't be used for an account, or null if it's free. */

@@ -23,10 +23,27 @@ To serve the app at a subdomain whose DNS stays with another host (for example `
 ## Accounts
 
 - The admin account is set by the Cloudflare secrets `AUTH_USER` and `AUTH_PASSWORD`.
-- The admin can create, reset and delete other accounts at `/admin` (Tools > Manage accounts). They are stored in the `USERS` KV namespace with PBKDF2 password hashes. Wrangler creates that namespace on the first deploy.
+- The admin can create, reset and delete other accounts at `/admin` (Tools > Manage accounts). They are stored in the `USERS` KV namespace with their verified email and PBKDF2 password hashes. Wrangler creates that namespace on the first deploy.
 - Anyone signed in to one of those accounts can change their own username and password at `/account` (Tools > Account settings). Both need their current password. A new username takes their cloud scripts, dictionary and browser scripts along, and their old username stays reserved so nobody else can take it. The admin's own sign-in stays in the Cloudflare secrets.
 - Other accounts can write but can't open `/admin`. Each person's scripts are kept in their own browser storage space.
 - The free version at `/write` needs no account.
+- Password guesses are limited: 10 wrong ones per 15 minutes from one address, and 50 an hour for one account.
+- Login cookies are signed with a random key the site makes on first use and keeps in the `CLOUD` database. Deleting the `signing_key` row in `auth_settings` and redeploying signs everybody out.
+- Tools > Sign out and remove my files (for shared computers) saves to the site, signs out, then erases that person's files and draft snapshots from the browser.
+
+### Sign-in codes by email
+
+With these on, everyone needs a verified email, and each sign-in needs a 6-digit code sent to it. People without an email yet add one at their next sign-in. They can change it at `/account`; the admin can remove a lost one at `/admin`.
+
+Codes turn on when both of these are set (Settings > Variables and Secrets, then redeploy), and `CLOUD` is bound:
+
+- `RESEND_API_KEY` (secret): a sending-only key from [resend.com](https://resend.com)
+- `ADMIN_EMAIL`: where the admin's codes go
+- `MAIL_FROM` (optional): the sender, `WP Screenwriter <codes@signin.workingprint.com>` if not set. Its domain must be verified in Resend.
+
+`/admin` shows whether codes are on and what is missing. Turning them on ends every sign-in made without a code. If email ever stops working, nobody can sign in with a password alone; delete `RESEND_API_KEY` and redeploy to turn codes off.
+
+`npm run test:auth` checks all of this against a local copy of the worker.
 
 ## Cloud save
 
