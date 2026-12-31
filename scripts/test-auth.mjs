@@ -331,5 +331,19 @@ await test('previews with no database still work', async () => {
   assert.equal((await b.go('/account')).status, 200)
 })
 
+await test('the public homepage shows signed in or not, with privacy and terms', async () => {
+  const b = browser(mf)
+  const out = (await b.go('/')).text
+  await b.login('preview', 'x')
+  const signedIn = (await b.go('/home')).text
+  for (const page of [out, signedIn]) {
+    assert.match(page, /Write your screenplay/)
+    assert.ok(page.includes(`© ${new Date().getFullYear()} WP Screenwriter`))
+    assert.match(page, /<dialog id="privacy"[\s\S]*<dialog id="terms"/)
+    assert.ok(!page.includes('\u2014'))
+  }
+  assert.match(signedIn, /My scripts/)
+})
+
 await mf.dispose()
 console.log(`${count} checks passed`)

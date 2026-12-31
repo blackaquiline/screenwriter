@@ -59,6 +59,10 @@ Signed-in people land on the Home page: a grid (or list) of their projects, fold
 - Deleting a project or folder never deletes files. Files in a folder go to its project, and files in a project go back to no project.
 - Google Drive backups include which project or folder the file was in, and a restored copy goes back there if it still exists.
 
+## Privacy and terms
+
+The text is in `src/lib/legal.ts`. The Home page's footer and the public homepage's footer both show it in a window (`/home#privacy` and `/home#terms` open it directly). The privacy text describes what the code does, so when a feature stores or sends something new, update it and `LEGAL_UPDATED` in the same change.
+
 ## Naming new documents
 
 A new document (not a screenplay) is named after its first line of text while that line is being written, cut to about 60 characters. Once there is text after that line, the name stays. `autoTitle` on the file marks a document that is still following its first line. Renaming, importing, duplicating or restoring clears it, and documents made before this existed never had it (`autoTitled` in `src/lib/document.ts`).

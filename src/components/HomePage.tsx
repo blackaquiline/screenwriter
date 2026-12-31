@@ -11,6 +11,7 @@ import type { Script } from '../lib/types'
 import { AccountButton, AccountModal, accountReopening } from './AccountModal'
 import { ThemeMenu } from './AppMenus'
 import { CloudButton } from './CloudButton'
+import { LegalFooter } from './LegalFooter'
 import { ScriptsHome, type FilesProps } from './ScriptsHome'
 
 /** Where signed-in people land: their projects, folders and files, with no file open. */
@@ -98,6 +99,7 @@ export default function HomePage({ inside, onOpen }: { inside?: string; onOpen: 
       <main className="min-h-0 flex-1">
         <ScriptsHome {...files} name="home" defaultLayout="grid" inside={inside} onGo={(id) => go(id ? { in: id } : {})} onClose={() => {}} />
       </main>
+      <LegalFooter />
       <input
         ref={fileInput}
         type="file"
