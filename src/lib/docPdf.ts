@@ -8,7 +8,7 @@ import { jsPDF } from 'jspdf'
 import { documentSchema } from '../editor/document/extensions'
 import { DocumentPages, pagesKey, paginateNow } from '../editor/document/pages'
 import { closestFont, loadDocFontFaces, type FontStyle } from './docFonts'
-import { geometryOf, headerFooter, hfInset, normalizeDocSettings, PAGE_GAP, paperVars, type DocNode } from './document'
+import { geometryOf, headerFooter, hfInset, normalizeDocSettings, PAGE_GAP, paperVars, withoutComments, type DocNode } from './document'
 import { parseColor } from './pdf'
 import type { Script } from './types'
 
@@ -20,16 +20,6 @@ interface Box {
   y: number
   w: number
   h: number
-}
-
-/** Comments, markers and alts are for the writer and never leave the app. */
-export function withoutComments(n: DocNode): DocNode {
-  return {
-    ...n,
-    ...(n.marks && { marks: n.marks.filter((m) => m.type !== 'commentAnchor') }),
-    ...(n.attrs && { attrs: { ...n.attrs, alts: null, marker: null, leftOff: false } }),
-    ...(n.content && { content: n.content.map(withoutComments) }),
-  }
 }
 
 const styleName = (cs: CSSStyleDeclaration): FontStyle => {

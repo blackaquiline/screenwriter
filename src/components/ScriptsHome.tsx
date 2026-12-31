@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, History, LayoutGrid, List, PenLine, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, History, LayoutGrid, List, PenLine, Pencil, Pin, PinOff, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 import { buildScriptFile, buildZip, defaultExportOptions, jsonToBlocks, type DocumentFormat, type ScriptFormat } from '../lib/exportFiles'
 import { blockText, paginate } from '../lib/layout'
-import { createContainer, moveFolder, placeCopy, placeFiles, readLibrary, renameContainer, setContainerDeleted, useLibrary } from '../lib/library'
-import { childrenOf, getContainer, pathOf, placeOf, type Container, type ContainerRow } from '../lib/libraryModel'
+import { createContainer, moveFolder, placeCopy, placeFiles, readLibrary, renameContainer, setContainerDeleted, setWorkingOn, useLibrary } from '../lib/library'
+import { childrenOf, getContainer, isWorkingOn, pathOf, placeOf, type Container, type ContainerRow } from '../lib/libraryModel'
 import { pdfErrorMessage } from '../lib/pdfLoader'
 import { FREE_MODE, NS, cloudQueue, currentFile, deleteScript, duplicateOf, lastExported, listScripts, loadScript, markExported, saveOtherScript, setArchived } from '../lib/storage'
 import type { Script } from '../lib/types'
@@ -14,6 +14,7 @@ import { DocumentExport } from './DocumentExport'
 import { CardMenu, ContainerCard, ContainerIcon, ContainerMenu, ContainerTile, MenuItem, MoveModal, NameModal, NewContainerCard, PagePreview, startFileDrag, useFileDrop, type PreviewLine } from './FileCards'
 import { KindIcon } from './FilesMenu'
 import { Modal, Popover, Toggle } from './Popover'
+import { WorkingCard, workingTag } from './WorkingOn'
 
 interface Row {
   kind?: 'document'
@@ -225,6 +226,7 @@ export function ScriptsHome({
   // Only files you can see are acted on: ones hidden by the search or a filter don't count.
   const picked = shown.filter((r) => selected.has(r.id))
   const allPicked = picked.length > 0 && picked.length === shown.length
+  const pickedWorking = picked.every((r) => isWorkingOn(library, r.id))
   const clearSelection = () => {
     setSelected(new Set())
     anchor.current = null
@@ -323,6 +325,20 @@ export function ScriptsHome({
       () => setContainerDeleted(c.id, true),
       `Deleted the ${c.kind} "${c.name}"`,
       () => setContainerDeleted(c.id, false),
+    )
+  }
+
+  /** The free version has no Home page to show marked files on. */
+  const canMark = !FREE_MODE && !archiveView
+  const markWorking = (list: Row[], on: boolean) => {
+    const ids = list.filter((r) => isWorkingOn(library, r.id) !== on).map((r) => r.id)
+    clearSelection()
+    if (!ids.length) return
+    const what = ids.length === 1 ? `"${list.find((r) => r.id === ids[0])?.title}"` : `${ids.length} files`
+    organize(
+      () => setWorkingOn(ids, on),
+      on ? `Added ${what} to Currently working on${name === 'home' ? '' : ' on the Home page'}` : `Removed ${what} from Currently working on`,
+      () => setWorkingOn(ids, !on),
     )
   }
 
@@ -447,6 +463,47 @@ export function ScriptsHome({
     const s = load(r.id)
     if (s) onOpen(s)
   }
+  const fileMenu = (r: Row) => {
+    const deletableNow = deletable([r]).length > 0
+    const working = isWorkingOn(library, r.id)
+    return (
+      <CardMenu label={`Options for ${r.title}`}>
+        {(close) => {
+          const run = (fn: () => void) => () => {
+            close()
+            fn()
+          }
+          return (
+            <>
+              {canMark && (
+                <MenuItem icon={working ? <PinOff size={14} /> : <Pin size={14} />} title={working ? undefined : 'Show it under Currently working on, on the Home page'} onClick={run(() => markWorking([r], !working))}>
+                  {working ? 'Stop working on' : 'Mark as working on'}
+                </MenuItem>
+              )}
+              <MenuItem icon={<Pencil size={14} />} onClick={run(() => renameFile(r))}>
+                Rename
+              </MenuItem>
+              <MenuItem icon={<FolderInput size={14} />} onClick={run(() => setMoving({ files: [r] }))}>
+                Move to…
+              </MenuItem>
+              <MenuItem icon={<Copy size={14} />} onClick={run(() => duplicate([r]))}>
+                Duplicate
+              </MenuItem>
+              <MenuItem icon={<Download size={14} />} onClick={run(() => exportRows([r]))}>
+                Export
+              </MenuItem>
+              <MenuItem icon={archiveView ? <ArchiveRestore size={14} /> : <Archive size={14} />} onClick={run(() => archive([r], !archiveView))}>
+                {archiveView ? 'Restore' : 'Archive'}
+              </MenuItem>
+              <MenuItem danger icon={<Trash2 size={14} />} disabled={!deletableNow} title={deletableNow ? undefined : 'Open another file before deleting this one'} onClick={run(() => setConfirmDelete([r]))}>
+                Delete
+              </MenuItem>
+            </>
+          )
+        }}
+      </CardMenu>
+    )
+  }
   const dragIds = (r: Row) => (selected.has(r.id) ? picked.map((x) => x.id) : [r.id])
   const checkbox = (r: Row) => (
     <input
@@ -475,6 +532,16 @@ export function ScriptsHome({
   }
   const showFiles = !(atTop && view === 'projects')
   const showContainers = containers.length > 0 || (!archiveView && !q && (at ? here?.kind === 'project' : view !== 'files'))
+  /** Files the writer marked, newest mark first. An archived file keeps its mark, and is back here when it is restored. */
+  const workingOn = rows.filter((r) => !r.archivedAt && isWorkingOn(library, r.id)).sort((a, b) => library.working[b.id].at - library.working[a.id].at)
+  const showWorking = name === 'home' && atTop && !archiveView && showFiles && rows.some((r) => !r.archivedAt)
+  /** Offered while nothing is marked. */
+  const suggestion = rows.find((r) => r.id === lastViewed && !r.archivedAt)
+  const workingPlace = (r: Row) => {
+    const id = places.get(r.id)
+    const c = getContainer(library, id)
+    return c ? { kind: c.parent ? ('project' as const) : c.kind, path: pathOf(library, id), onOpen: () => goTo(id) } : undefined
+  }
   const setArchive = (on: boolean) => {
     setArchiveView(on)
     clearSelection()
@@ -643,6 +710,11 @@ export function ScriptsHome({
                 <span className="mr-1 text-[13px] font-semibold" aria-live="polite">
                   {picked.length} selected
                 </span>
+                {canMark && (
+                  <BulkButton onClick={() => markWorking(picked, !pickedWorking)}>
+                    {pickedWorking ? <PinOff size={14} /> : <Pin size={14} />} {pickedWorking ? 'Stop working on' : 'Working on'}
+                  </BulkButton>
+                )}
                 <BulkButton onClick={() => setMoving({ files: picked })}>
                   <FolderInput size={14} /> Move
                 </BulkButton>
@@ -701,13 +773,34 @@ export function ScriptsHome({
             </section>
           )}
 
-          {showFiles && showContainers && heading(atTop ? (archiveView ? 'All archived files' : 'All files') : archiveView ? 'Archived files' : 'Files')}
+          {showWorking && (
+            <section className="mb-5" aria-label="Currently working on">
+              {heading('Currently working on')}
+              {workingOn.length ? (
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,380px),1fr))] gap-4">
+                  {workingOn.map((r) => (
+                    <WorkingCard key={r.id} file={r} place={workingPlace(r)} changed={when(r.updatedAt)} load={load} onOpen={() => openRow(r)} menu={fileMenu(r)} />
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-dashed border-[var(--faint)] px-4 py-3 text-[13px] text-[var(--muted)]">
+                  <span className="min-w-0 flex-1 basis-64">Nothing marked yet. In any file's menu, choose "Mark as working on" to keep it here with a preview of its title or first page.</span>
+                  {suggestion && (
+                    <button className="ui-btn max-w-full border border-[var(--border)] !bg-[var(--panel)]" onClick={() => markWorking([suggestion], true)}>
+                      <Pin size={14} className="flex-none" /> <span className="truncate">Mark "{suggestion.title}"</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {showFiles && (showContainers || showWorking) && heading(atTop ? (archiveView ? 'All archived files' : 'All files') : archiveView ? 'Archived files' : 'Files')}
           {showFiles && layout === 'grid' && !shown.length && <p className="rounded-xl border border-dashed border-[var(--border)] px-3 py-10 text-center text-[13px] text-[var(--muted)]">{emptyText()}</p>}
           {showFiles && layout === 'grid' && (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4 pb-32">
               {shown.map((r) => {
                 const st = saved(r)
-                const canDelete = deletable([r]).length > 0
                 const where = mixed && pathOf(library, places.get(r.id))
                 return (
                   <article
@@ -718,7 +811,10 @@ export function ScriptsHome({
                   >
                     <button className="block w-full text-left" title={`Open ${r.title}`} onClick={() => openRow(r)}>
                       <span className="relative block h-36 overflow-hidden rounded-t-xl bg-[var(--hover)] pt-4">
-                        {r.id === lastViewed && <span className="absolute bottom-2 left-2 z-[1] flex">{viewedTag}</span>}
+                        <span className="absolute bottom-2 left-2 z-[1] flex flex-col items-start gap-1">
+                          {canMark && isWorkingOn(library, r.id) && workingTag}
+                          {r.id === lastViewed && viewedTag}
+                        </span>
                         <PagePreview lines={r.preview} document={r.kind === 'document'} />
                       </span>
                       <span className="block border-t border-[var(--border)] p-3">
@@ -743,36 +839,7 @@ export function ScriptsHome({
                     </button>
                     <div className={`absolute top-2 left-2 rounded bg-[var(--panel)] p-1 shadow-sm focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 ${hasPicked ? '' : 'opacity-0'}`}>{checkbox(r)}</div>
                     <div className="absolute top-1.5 right-1.5 rounded-md bg-[var(--panel)] shadow-sm">
-                      <CardMenu label={`Options for ${r.title}`}>
-                        {(close) => {
-                          const run = (fn: () => void) => () => {
-                            close()
-                            fn()
-                          }
-                          return (
-                            <>
-                              <MenuItem icon={<Pencil size={14} />} onClick={run(() => renameFile(r))}>
-                                Rename
-                              </MenuItem>
-                              <MenuItem icon={<FolderInput size={14} />} onClick={run(() => setMoving({ files: [r] }))}>
-                                Move to…
-                              </MenuItem>
-                              <MenuItem icon={<Copy size={14} />} onClick={run(() => duplicate([r]))}>
-                                Duplicate
-                              </MenuItem>
-                              <MenuItem icon={<Download size={14} />} onClick={run(() => exportRows([r]))}>
-                                Export
-                              </MenuItem>
-                              <MenuItem icon={archiveView ? <ArchiveRestore size={14} /> : <Archive size={14} />} onClick={run(() => archive([r], !archiveView))}>
-                                {archiveView ? 'Restore' : 'Archive'}
-                              </MenuItem>
-                              <MenuItem danger icon={<Trash2 size={14} />} disabled={!canDelete} title={canDelete ? undefined : 'Open another file before deleting this one'} onClick={run(() => setConfirmDelete([r]))}>
-                                Delete
-                              </MenuItem>
-                            </>
-                          )
-                        }}
-                      </CardMenu>
+                      {fileMenu(r)}
                     </div>
                   </article>
                 )
@@ -803,7 +870,7 @@ export function ScriptsHome({
                   <th className="hidden w-20 px-3 py-2 font-medium @min-[720px]:table-cell">Scenes</th>
                   {header('updatedAt', 'Modified', 'hidden w-48 @min-[600px]:table-cell')}
                   <th className="hidden w-40 px-3 py-2 font-medium @min-[600px]:table-cell">Saved</th>
-                  <th className="w-40 px-3 py-2 @min-[600px]:w-52" />
+                  <th className="w-40 px-3 py-2 @min-[600px]:w-60" />
                 </tr>
               </thead>
               <tbody>
@@ -824,6 +891,7 @@ export function ScriptsHome({
                         >
                           <KindIcon kind={r.kind} className="text-[var(--muted)]" />
                           <span className="truncate">{r.title}</span>
+                          {canMark && isWorkingOn(library, r.id) && workingTag}
                           {r.id === lastViewed && viewedTag}
                         </button>
                         <span className="block truncate pl-[22px] text-[11.5px] text-[var(--muted)]">
@@ -852,6 +920,18 @@ export function ScriptsHome({
                           >
                             <Download size={13} /> <span className="sr-only @min-[600px]:not-sr-only">Export</span>
                           </button>
+                          {canMark && (
+                            // Left out on phones, where ticking the file offers the same.
+                            <button
+                              className={`ui-icon-btn !hidden !h-7 !w-7 @min-[600px]:!inline-flex ${isWorkingOn(library, r.id) ? 'active' : ''}`}
+                              title={isWorkingOn(library, r.id) ? 'Stop working on' : 'Mark as working on'}
+                              aria-label={`Mark ${r.title} as working on`}
+                              aria-pressed={isWorkingOn(library, r.id)}
+                              onClick={() => markWorking([r], !isWorkingOn(library, r.id))}
+                            >
+                              <Pin size={14} />
+                            </button>
+                          )}
                           <button className="ui-icon-btn !h-7 !w-7" title="Move to a project or folder" aria-label={`Move ${r.title}`} onClick={() => setMoving({ files: [r] })}>
                             <FolderInput size={14} />
                           </button>

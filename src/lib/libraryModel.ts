@@ -1,5 +1,6 @@
 /**
- * How files are organized: projects, folders, and which one each file is in.
+ * How files are organized: projects, folders, which one each file is in, and which files are
+ * marked as currently being worked on.
  *
  * Kept apart from the files themselves, so moving a file never touches (or conflicts with) its
  * text. Every entry carries the time it was last changed, and deleted projects and folders leave
@@ -19,12 +20,19 @@ export interface Place {
   in?: string
   at: number
 }
+/** Set by the writer, unlike "Last viewed". Taking a mark off leaves { on: false }, so other computers hear about it. */
+export interface WorkingMark {
+  on: boolean
+  at: number
+}
 export interface Library {
   containers: Record<string, Container>
   places: Record<string, Place>
+  /** By file id. */
+  working: Record<string, WorkingMark>
 }
 
-export const emptyLibrary = (): Library => ({ containers: {}, places: {} })
+export const emptyLibrary = (): Library => ({ containers: {}, places: {}, working: {} })
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -37,6 +45,7 @@ export function parseLibrary(raw: string | null | undefined): Library {
     for (const [id, c] of Object.entries(isObject(data.containers) ? data.containers : {}))
       if (isObject(c) && typeof c.name === 'string' && typeof c.at === 'number' && (c.kind === 'project' || c.kind === 'folder')) out.containers[id] = c as unknown as Container
     for (const [id, p] of Object.entries(isObject(data.places) ? data.places : {})) if (isObject(p) && typeof p.at === 'number') out.places[id] = p as unknown as Place
+    for (const [id, w] of Object.entries(isObject(data.working) ? data.working : {})) if (isObject(w) && typeof w.at === 'number') out.working[id] = { on: w.on === true, at: w.at }
   } catch {
     /* nothing stored yet */
   }
@@ -56,7 +65,13 @@ function mergeEntries<T extends { at: number }>(a: Record<string, T>, b: Record<
 /** The same text for the same content, whatever order it was written in. */
 export const canonical = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))
 
-export const mergeLibraries = (a: Library, b: Library): Library => ({ containers: mergeEntries(a.containers, b.containers), places: mergeEntries(a.places, b.places) })
+export const mergeLibraries = (a: Library, b: Library): Library => ({
+  containers: mergeEntries(a.containers, b.containers),
+  places: mergeEntries(a.places, b.places),
+  working: mergeEntries(a.working, b.working),
+})
+
+export const isWorkingOn = (lib: Library, fileId: string) => !!lib.working[fileId]?.on
 
 /** A project or folder that is still there. A folder goes away with its project. */
 export function getContainer(lib: Library, id: string | undefined | null): Container | null {

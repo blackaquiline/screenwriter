@@ -152,6 +152,16 @@ export interface DocNode {
   content?: DocNode[]
 }
 
+/** Comments, markers and alts are for the writer and never leave the app. */
+export function withoutComments(n: DocNode): DocNode {
+  return {
+    ...n,
+    ...(n.marks && { marks: n.marks.filter((m) => m.type !== 'commentAnchor') }),
+    ...(n.attrs && { attrs: { ...n.attrs, alts: null, marker: null, leftOff: false } }),
+    ...(n.content && { content: n.content.map(withoutComments) }),
+  }
+}
+
 const TEXTBLOCKS = new Set(['paragraph', 'heading', 'block'])
 
 /** Plain text: one line per paragraph, list markers and tabs between table cells included. */
