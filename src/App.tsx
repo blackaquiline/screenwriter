@@ -78,6 +78,7 @@ import { exportFdx, importFdx } from './lib/fdx'
 import { loadPdf, pdfErrorMessage, preloadPdf } from './lib/pdfLoader'
 import { placeNewFile, placeOfFile } from './lib/library'
 import { setLeaveGuard, showFileInUrl } from './lib/route'
+import { withTitle } from './lib/document'
 import * as gdrive from './lib/gdrive'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
 import { BreakdownTag, CommentAnchor } from './editor/marks'
@@ -829,8 +830,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
     (raw: string) => {
       const data = JSON.parse(raw) as { script?: Script; place?: string }
       if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
-      const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() })
-      s.titlePage = { ...s.titlePage, title: `${s.titlePage.title || 'Untitled'} (from Drive)` }
+      const s = withTitle(normalizeScript({ ...data.script, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() }), `${data.script.titlePage.title || 'Untitled'} (from Drive)`)
       placeNewFile(s.id, data.place)
       setModal(null)
       switchRef.current(s)
@@ -844,7 +844,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
     if (id === scriptRef.current.id) updateScript({ titlePage: { ...scriptRef.current.titlePage, title: t } })
     else {
       const s = loadScript(id)
-      if (s) saveOtherScript({ ...s, titlePage: { ...s.titlePage, title: t }, updatedAt: Date.now() })
+      if (s) saveOtherScript({ ...withTitle(s, t), updatedAt: Date.now() })
     }
     setTick((n) => n + 1)
   }

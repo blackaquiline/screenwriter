@@ -1,4 +1,5 @@
 import { librarySync, mergeFromSite, placeCopy, readLibrary } from './library'
+import { withTitle } from './document'
 import type { Script } from './types'
 import { FREE_MODE, ME, cloudQueue, listScripts, loadScript, newId, normalizeScript, removeLocalScript, storeScript } from './storage'
 
@@ -199,8 +200,7 @@ export async function flush(opts: { keepalive?: boolean; manual?: boolean } = {}
           cloudQueue.setSynced(id, { at: theirs.updatedAt, sig })
           cloudQueue.clearDirty(id)
         } else if (theirs) {
-          const copy = normalizeScript({ ...theirs, id: newId(), drive: undefined, archivedAt: undefined })
-          copy.titlePage = { ...copy.titlePage, title: `${theirs.titlePage.title || 'Untitled'} (from another computer)` }
+          const copy = withTitle(normalizeScript({ ...theirs, id: newId(), drive: undefined, archivedAt: undefined }), `${theirs.titlePage.title || 'Untitled'} (from another computer)`)
           storeScript(copy)
           placeCopy(id, copy.id)
           cloudQueue.markDirty(copy.id)

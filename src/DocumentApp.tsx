@@ -37,7 +37,7 @@ import { placeNewFile, placeOfFile } from './lib/library'
 import { setLeaveGuard, showFileInUrl } from './lib/route'
 import { compressImage, formatBytes } from './lib/cover'
 import { loadDocFontFaces } from './lib/docFonts'
-import { countWords, geometryOf, headerFooter, hfInset, normalizeDocSettings, paperVars, type DocNode, type Zones } from './lib/document'
+import { autoTitled, countWords, geometryOf, headerFooter, hfInset, normalizeDocSettings, paperVars, withTitle, type DocNode, type Zones } from './lib/document'
 import { download } from './lib/download'
 import * as gdrive from './lib/gdrive'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
@@ -187,7 +187,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
   /* ---------- Saving ---------- */
   const current = useCallback((): Script => {
     const live = editor && !editor.isDestroyed
-    return { ...scriptRef.current, content: live ? editor.getJSON() : scriptRef.current.content, pages: (live && pagesKey.getState(editor.state)?.pages) || scriptRef.current.pages }
+    return autoTitled({ ...scriptRef.current, content: live ? editor.getJSON() : scriptRef.current.content, pages: (live && pagesKey.getState(editor.state)?.pages) || scriptRef.current.pages })
   }, [editor])
 
   const store = useCallback(
@@ -322,6 +322,8 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
 
   /* ---------- What's in the document ---------- */
   const doc = editor && !editor.isDestroyed ? editor.state.doc : null
+  /** What the file menu shows: a new document's name follows the first line as it is typed. */
+  const shown = useMemo(() => (doc && script.autoTitle ? autoTitled({ ...script, content: doc.toJSON() }) : script), [doc, script])
   const layout = editor && !editor.isDestroyed ? pagesKey.getState(editor.state) : undefined
   const pages = layout?.pages ?? 1
   const words = useMemo(() => (doc ? countWords(doc.textBetween(0, doc.content.size, '\n', ' ')) : 0), [doc])
@@ -488,8 +490,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
   const restoreFromDrive = (raw: string) => {
     const data = JSON.parse(raw) as { script?: Script; place?: string }
     if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
-    const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() })
-    s.titlePage = { ...s.titlePage, title: `${s.titlePage.title || 'Untitled'} (from Drive)` }
+    const s = withTitle(normalizeScript({ ...data.script, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() }), `${data.script.titlePage.title || 'Untitled'} (from Drive)`)
     placeNewFile(s.id, data.place)
     openFile(s)
   }
@@ -505,10 +506,10 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
   }
   const rename = (id: string, title: string) => {
     const t = title.trim()
-    if (id === script.id) update({ titlePage: { ...script.titlePage, title: t } })
+    if (id === script.id) update({ titlePage: { ...script.titlePage, title: t }, autoTitle: undefined })
     else {
       const s = loadScript(id)
-      if (s) saveOtherScript({ ...s, titlePage: { ...s.titlePage, title: t }, updatedAt: Date.now() })
+      if (s) saveOtherScript({ ...withTitle(s, t), updatedAt: Date.now() })
       setTick((n) => n + 1)
     }
   }
@@ -602,7 +603,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
             </button>
             <HomeButton />
             <FilesMenu
-              current={script}
+              current={shown}
               getCurrent={current}
               onOpen={openFile}
               onHome={() => setModal('account')}
