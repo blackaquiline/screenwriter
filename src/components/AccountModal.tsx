@@ -38,10 +38,10 @@ export function AccountButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-/** One window for the file list, account settings and, for the admin, everyone's accounts. */
-export function AccountModal({ files, onClose }: { files: FilesProps; onClose: () => void }) {
+/** One window for the file list, account settings and, for the admin, everyone's accounts. The Home page is a file list itself, so it leaves that out. */
+export function AccountModal({ files, onClose }: { files?: FilesProps; onClose: () => void }) {
   const [renamed] = useState(accountReopening)
-  const [section, setSection] = useState<Section>(renamed ? 'account' : 'files')
+  const [section, setSection] = useState<Section>(renamed || !files ? 'account' : 'files')
   /** Settings pages stay loaded once opened, so switching tabs doesn't lose what's typed or shown there. */
   const [visited, setVisited] = useState<ReadonlySet<Section>>(new Set([section]))
   const [warning, setWarning] = useState<(() => void) | null>(null)
@@ -99,7 +99,7 @@ export function AccountModal({ files, onClose }: { files: FilesProps; onClose: (
       >
         <header className="flex flex-none items-center gap-1 border-b border-[var(--border)] bg-[var(--panel)] px-2 py-2 sm:px-3">
           <nav className="flex min-w-0 flex-1 flex-wrap gap-1" aria-label="Account sections">
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
+            {SECTIONS.filter((s) => files || s.id !== 'files').map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 aria-current={section === id ? 'page' : undefined}
@@ -176,7 +176,7 @@ export function AccountModal({ files, onClose }: { files: FilesProps; onClose: (
           </div>
         )}
         <div className="min-h-0 flex-1">
-          {section === 'files' && <ScriptsHome {...files} onOpen={(s) => leave(() => files.onOpen(s))} onNew={(k) => leave(() => files.onNew(k))} onImport={() => leave(files.onImport)} onClose={close} />}
+          {files && section === 'files' && <ScriptsHome {...files} onOpen={(s) => leave(() => files.onOpen(s))} onNew={(k, into) => leave(() => files.onNew(k, into))} onImport={(into) => leave(() => files.onImport(into))} onClose={close} />}
           {frame('account', renamed ? '/account?done=rename' : '/account', 'Account settings')}
           {frame('admin', '/admin', 'Manage accounts')}
           {section === 'signin' && <FreeSignIn />}

@@ -3,7 +3,7 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
 import { ArrowUp, Bookmark, CloudUpload, Download, ExternalLink, Focus, HelpCircle, History, MessageSquareText, PanelLeft, PanelRight, Pencil, Search, Settings2, SpellCheck, Unlink, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { HomeLink, ThemeMenu } from './components/AppMenus'
+import { HomeButton, ThemeMenu, WelcomeLink } from './components/AppMenus'
 import { CloudButton } from './components/CloudButton'
 import { CommentsMargin } from './components/CommentsMargin'
 import { DocumentExport } from './components/DocumentExport'
@@ -32,14 +32,13 @@ import { DocumentPages, pageAt, pagesKey, repaginate } from './editor/document/p
 import { insertBlocks } from './editor/sceneOps'
 import { gotoMatch, ScreenplaySearch } from './editor/search'
 import { setOpenScript } from './lib/cloud'
+import { IMPORT_ACCEPT, importFile } from './lib/importFile'
+import { placeNewFile, placeOfFile } from './lib/library'
+import { setLeaveGuard, showFileInUrl } from './lib/route'
 import { compressImage, formatBytes } from './lib/cover'
-import { importDocument } from './lib/docImport'
 import { loadDocFontFaces } from './lib/docFonts'
 import { countWords, geometryOf, headerFooter, hfInset, normalizeDocSettings, paperVars, type DocNode, type Zones } from './lib/document'
 import { download } from './lib/download'
-import { importFdx } from './lib/fdx'
-import { importFountain } from './lib/fountain'
-import { blocksToJSON } from './lib/docModel'
 import * as gdrive from './lib/gdrive'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
 import { createDocument, createScript, dailyBaseline, FREE_MODE, lastExported, loadPrefs, loadScript, markExported, newId, nextFile, normalizeScript, saveOtherScript, savePrefs, saveScript, type Prefs } from './lib/storage'
@@ -76,6 +75,8 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
   const paperRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  /** The project or folder an imported file goes in. */
+  const importInto = useRef<string | undefined>(undefined)
   const pictureInput = useRef<HTMLInputElement>(null)
   const commentClickRef = useRef<((id: string | null) => void) | null>(null)
   const picturesRef = useRef<((files: File[], pos?: number) => void) | null>(null)
@@ -88,12 +89,17 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
   const settingsRef = useRef(settings)
   settingsRef.current = settings
 
-  useEffect(() => setOpenScript(script.id), [script.id])
+  useEffect(() => {
+    setOpenScript(script.id)
+    if (!parseMarkerHash(location.hash)) showFileInUrl(script.id) // a marker link is followed first
+  }, [script.id])
   useEffect(() => loadDocFontFaces(), [])
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme
     savePrefs(prefs)
   }, [prefs])
+  /** Kept the same between renders: CloudButton runs it whenever it changes. */
+  const rerender = useCallback(() => setTick((t) => t + 1), [])
   const showToast = useCallback((msg: string) => {
     setToast(msg)
     setTimeout(() => setToast((t) => (t === msg ? null : t)), 4500)
@@ -243,23 +249,27 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
 
   const update = useCallback((patch: Partial<Script>) => store({ ...current(), ...patch, updatedAt: Date.now() }), [current, store])
 
-  /** Leave this document for another file, keeping any typing the autosave hasn't written yet. */
-  const openFile = useCallback(
-    (s: Script, modal?: 'title') => {
+  /** Save any typing the autosave hasn't written yet, then "next". Returns false, and says so, if that fails. */
+  const finish = useCallback(
+    (next?: Script) => {
       try {
         // (unless it was just deleted)
         if (unsavedRef.current && loadScript(scriptRef.current.id)) saveScript({ ...current(), updatedAt: Date.now() })
         unsavedRef.current = false
-        saveScript(s)
+        if (next) saveScript(next)
+        return true
       } catch (e) {
         console.error('Saving failed', e)
         showToast("This browser's storage is full, so this document can't be closed safely. Export a copy, or delete a file or picture first.")
-        return
+        return false
       }
-      onOpenFile(s, modal)
     },
-    [current, onOpenFile, showToast],
+    [current, showToast],
   )
+  /** Leave this document for another file. */
+  const openFile = useCallback((s: Script, modal?: 'title') => void (finish(s) && onOpenFile(s, modal)), [finish, onOpenFile])
+  // Going to the Home page closes the editor too.
+  useEffect(() => setLeaveGuard(finish), [finish])
 
   /* ---------- Left-off mark, markers and links to them ---------- */
   useEffect(() => {
@@ -268,7 +278,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
     // Wait for the page breaks to be in place before scrolling.
     const t = setTimeout(() => {
       if (editor.isDestroyed) return
-      if (linked && goToBookmark(editor, linked, 'auto')) history.replaceState(null, '', location.pathname + location.search)
+      if (linked && goToBookmark(editor, linked, 'auto')) showFileInUrl(scriptRef.current.id)
       else goToBookmark(editor, LEFT_OFF_ID, 'auto')
     }, 120)
     return () => clearTimeout(t)
@@ -278,7 +288,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
       const h = parseMarkerHash(location.hash)
       if (!h) return
       if (h.scriptId === scriptRef.current.id) {
-        if (editor && goToBookmark(editor, h.markerId)) history.replaceState(null, '', location.pathname + location.search)
+        if (editor && goToBookmark(editor, h.markerId)) showFileInUrl(scriptRef.current.id)
         else showToast('That marker is no longer in this document')
         return
       }
@@ -472,26 +482,22 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
     const { buildDocx } = await import('./lib/docWord')
     const s = current()
     const { blob } = await buildDocx(s)
-    update({ drive: await gdrive.backup(s.titlePage.title, JSON.stringify({ app: 'screenwriter', version: 1, script: s }), blob, s.drive ?? {}) })
+    update({ drive: await gdrive.backup(s.titlePage.title, JSON.stringify({ app: 'screenwriter', version: 1, script: s, place: placeOfFile(s.id) }), blob, s.drive ?? {}) })
     showToast('Backed up to Google Drive')
   }
   const restoreFromDrive = (raw: string) => {
-    const data = JSON.parse(raw) as { script?: Script }
+    const data = JSON.parse(raw) as { script?: Script; place?: string }
     if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
     const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() })
     s.titlePage = { ...s.titlePage, title: `${s.titlePage.title || 'Untitled'} (from Drive)` }
+    placeNewFile(s.id, data.place)
     openFile(s)
   }
   const onImport = async (file: File) => {
     try {
-      if (/\.(fdx|fountain|spmd)$/i.test(file.name)) {
-        const text = await file.text()
-        const { titlePage, blocks } = /\.fdx$/i.test(file.name) ? importFdx(text) : importFountain(text)
-        const s = createScript('blank')
-        s.titlePage = { ...s.titlePage, title: file.name.replace(/\.[^.]+$/, ''), ...titlePage }
-        s.content = blocksToJSON(blocks)
-        openFile(s)
-      } else openFile(await importDocument(file))
+      const s = await importFile(file)
+      placeNewFile(s.id, importInto.current)
+      openFile(s)
     } catch (e) {
       console.error('Import failed', e)
       showToast(`Could not read ${file.name}`)
@@ -547,9 +553,15 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
       setModal(null)
       if (s.id !== script.id) openFile(s)
     },
-    onNew: (kind) => openFile(kind === 'document' ? createDocument() : createScript('blank')),
-    onImport: () => {
+    onNew: (kind, into) => {
+      const s = kind === 'document' ? createDocument() : createScript('blank')
+      placeNewFile(s.id, into)
+      openFile(s)
+    },
+    onRename: rename,
+    onImport: (into) => {
       setModal(null)
+      importInto.current = into
       fileInput.current?.click()
     },
     onDeleted: (id) => {
@@ -588,6 +600,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
             <button className={`ui-icon-btn ${prefs.leftOpen ? 'active' : ''}`} title="Outline and markers" onClick={() => setPrefs({ ...prefs, leftOpen: !prefs.leftOpen })}>
               <PanelLeft size={17} />
             </button>
+            <HomeButton />
             <FilesMenu
               current={script}
               getCurrent={current}
@@ -598,7 +611,10 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
                 const s = loadScript(id)
                 if (s) openFile(s, 'title')
               }}
-              onImport={() => fileInput.current?.click()}
+              onImport={() => {
+                importInto.current = undefined
+                fileInput.current?.click()
+              }}
               onToast={showToast}
             />
             <AccountButton onClick={() => setModal('account')} />
@@ -622,7 +638,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
                   {!FREE_MODE && tool(close, <CloudUpload size={14} />, 'Back up to Google Drive…', () => setModal('drive'), script.drive?.lastBackup ? 'saved' : undefined)}
                   <div className="my-1 h-px bg-[var(--border)]" />
                   {tool(close, <MessageSquareText size={14} />, showResolved ? 'Hide resolved comments' : 'Show resolved comments', () => setShowResolved((v) => !v), String(threads.filter((t) => t.resolved).length))}
-                  <HomeLink />
+                  <WelcomeLink />
                 </div>
               )}
             </Popover>
@@ -635,7 +651,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
             <button className="ui-icon-btn" title="Keyboard shortcuts" onClick={() => setModal('help')}>
               <HelpCircle size={16} />
             </button>
-            <CloudButton scriptId={script.id} onChange={() => setTick((t) => t + 1)} />
+            <CloudButton scriptId={script.id} onChange={rerender} />
             <button className="ui-btn ml-1 !bg-[var(--accent)] !text-white" onClick={() => setModal('export')}>
               <Download size={15} /> Export
             </button>
@@ -776,7 +792,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
       <input
         ref={fileInput}
         type="file"
-        accept=".docx,.html,.htm,.txt,.fdx,.fountain,.spmd"
+        accept={IMPORT_ACCEPT}
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0]

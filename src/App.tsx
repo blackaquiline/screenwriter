@@ -53,7 +53,7 @@ import { stepZoom, ZoomControl, ZOOM_MAX, ZOOM_MIN } from './components/ZoomCont
 import { CoverDesigner } from './components/CoverDesigner'
 import { coverFor } from './lib/cover'
 import { Popover } from './components/Popover'
-import { HomeLink, ThemeMenu } from './components/AppMenus'
+import { HomeButton, ThemeMenu, WelcomeLink } from './components/AppMenus'
 import { FilesMenu } from './components/FilesMenu'
 import { FreeBanner } from './components/FreeBanner'
 import type { FilesProps } from './components/ScriptsHome'
@@ -76,6 +76,8 @@ import { download, safeName } from './lib/download'
 import { exportFountain, importFountain } from './lib/fountain'
 import { exportFdx, importFdx } from './lib/fdx'
 import { loadPdf, pdfErrorMessage, preloadPdf } from './lib/pdfLoader'
+import { placeNewFile, placeOfFile } from './lib/library'
+import { setLeaveGuard, showFileInUrl } from './lib/route'
 import * as gdrive from './lib/gdrive'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
 import { BreakdownTag, CommentAnchor } from './editor/marks'
@@ -144,12 +146,17 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
   const [saved, setSaved] = useState(true)
   const [tick, setTick] = useState(0)
   const refreshScriptList = useCallback(() => setTick((t) => t + 1), [])
-  useEffect(() => setOpenScript(script.id), [script.id])
+  useEffect(() => {
+    setOpenScript(script.id)
+    if (!parseMarkerHash(location.hash)) showFileInUrl(script.id) // a marker link is followed first
+  }, [script.id])
   const scriptRef = useRef(script)
   /** True while there is typing that the autosave hasn't written yet. */
   const unsavedRef = useRef(false)
   scriptRef.current = script
   const fileInput = useRef<HTMLInputElement>(null)
+  /** The project or folder an imported file goes in. */
+  const importInto = useRef<string | undefined>(undefined)
   const switchRef = useRef<(s: Script) => void>(() => {})
   const pasteToastRef = useRef<((n: number) => void) | null>(null)
   const stashDropRef = useRef<((id: string, pos: number) => void) | null>(null)
@@ -295,7 +302,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
         const linked = pendingMarker.current
         pendingMarker.current = null
         if (linked && goToBookmark(editor, linked, 'auto')) {
-          history.replaceState(null, '', location.pathname + location.search)
+          showFileInUrl(scriptRef.current.id)
           return
         }
         goToBookmark(editor, LEFT_OFF_ID, 'auto')
@@ -814,16 +821,17 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
   /* ---------- Google Drive ---------- */
   const backupToDrive = useCallback(async () => {
     const current = { ...scriptRef.current, content: editor?.getJSON() ?? scriptRef.current.content }
-    const ids = await gdrive.backup(current.titlePage.title, JSON.stringify({ app: 'screenwriter', version: 1, script: current }), exportFountain(blocks, current.titlePage, current.settings.sceneNumbers), current.drive ?? {})
+    const ids = await gdrive.backup(current.titlePage.title, JSON.stringify({ app: 'screenwriter', version: 1, script: current, place: placeOfFile(current.id) }), exportFountain(blocks, current.titlePage, current.settings.sceneNumbers), current.drive ?? {})
     updateScript({ drive: ids })
     showToast('Backed up to Google Drive')
   }, [editor, blocks, updateScript, showToast])
   const restoreFromDrive = useCallback(
     (raw: string) => {
-      const data = JSON.parse(raw) as { script?: Script }
+      const data = JSON.parse(raw) as { script?: Script; place?: string }
       if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
       const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() })
       s.titlePage = { ...s.titlePage, title: `${s.titlePage.title || 'Untitled'} (from Drive)` }
+      placeNewFile(s.id, data.place)
       setModal(null)
       switchRef.current(s)
       showToast('Backup opened as a new file')
@@ -855,13 +863,31 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
 
   switchRef.current = switchScript
 
+  // Going to the Home page closes the editor, so save any typing the autosave hasn't written yet.
+  useEffect(
+    () =>
+      setLeaveGuard(() => {
+        if (!unsavedRef.current || !editor || editor.isDestroyed) return true
+        try {
+          saveScript({ ...scriptRef.current, content: editor.getJSON(), updatedAt: Date.now() })
+          unsavedRef.current = false
+          return true
+        } catch (e) {
+          console.error('Saving failed', e)
+          showToast("This browser's storage is full, so this script can't be closed safely. Export a copy, or delete a file first.")
+          return false
+        }
+      }),
+    [editor, showToast],
+  )
+
   // Following a marker link while the app is open: open its script if needed, then jump.
   useEffect(() => {
     const onHash = () => {
       const h = parseMarkerHash(location.hash)
       if (!h) return
       if (h.scriptId === scriptRef.current.id) {
-        if (editor && !editor.isDestroyed && goToBookmark(editor, h.markerId)) history.replaceState(null, '', location.pathname + location.search)
+        if (editor && !editor.isDestroyed && goToBookmark(editor, h.markerId)) showFileInUrl(scriptRef.current.id)
         else showToast('That marker is no longer in this script')
         return
       }
@@ -902,7 +928,9 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
   const onImport = async (file: File) => {
     if (/\.(docx|html?)$/i.test(file.name)) {
       try {
-        switchScript(await importDocument(file))
+        const doc = await importDocument(file)
+        placeNewFile(doc.id, importInto.current)
+        switchScript(doc)
       } catch (e) {
         console.error('Import failed', e)
         showToast(`Could not read ${file.name}`)
@@ -922,6 +950,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
     s.titlePage = { ...s.titlePage, title: file.name.replace(/\.[^.]+$/, ''), ...titlePage }
     s.content = blocksToJSON(imported)
     saveScript(s)
+    placeNewFile(s.id, importInto.current)
     switchScript(s)
     showToast(`Imported ${imported.length} elements from ${file.name}`)
   }
@@ -1015,12 +1044,16 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
       setModal(null)
       if (s.id !== script.id) switchScript(s)
     },
-    onNew: (kind) => {
+    onNew: (kind, into) => {
       setModal(null)
-      switchScript(kind === 'document' ? createDocument() : createScript('blank'))
+      const s = kind === 'document' ? createDocument() : createScript('blank')
+      placeNewFile(s.id, into)
+      switchScript(s)
     },
-    onImport: () => {
+    onRename: renameScript,
+    onImport: (into) => {
       setModal(null)
+      importInto.current = into
       fileInput.current?.click()
     },
     onDeleted: (id) => {
@@ -1045,6 +1078,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
           <button className={`ui-icon-btn ${prefs.leftOpen ? 'active' : ''}`} title="Scene navigator" onClick={() => setPrefs({ ...prefs, leftOpen: !prefs.leftOpen })}>
             <PanelLeft size={17} />
           </button>
+          <HomeButton />
           <FilesMenu
             current={script}
             getCurrent={currentScript}
@@ -1058,7 +1092,10 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
               }
               setModal('title')
             }}
-            onImport={() => fileInput.current?.click()}
+            onImport={() => {
+              importInto.current = undefined
+              fileInput.current?.click()
+            }}
             onToast={showToast}
           />
           <AccountButton onClick={() => setModal('account')} />
@@ -1164,7 +1201,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
                   <div className="my-1 h-px bg-[var(--border)]" />
                   {item(<MessageSquareText size={14} />, showResolved ? 'Hide resolved comments' : 'Show resolved comments', () => setShowResolved((v) => !v), String(threads.filter((t) => t.resolved).length))}
                   {item(<ClipboardList size={14} />, hideTags ? 'Show breakdown tags' : 'Hide breakdown tags', () => setHideTags((v) => !v))}
-                  <HomeLink />
+                  <WelcomeLink />
                 </div>
               )
             }}

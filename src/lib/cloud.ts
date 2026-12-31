@@ -1,3 +1,4 @@
+import { librarySync, mergeFromSite, placeCopy, readLibrary } from './library'
 import type { Script } from './types'
 import { FREE_MODE, ME, cloudQueue, listScripts, loadScript, newId, normalizeScript, removeLocalScript, storeScript } from './storage'
 
@@ -53,7 +54,7 @@ async function fetchScript(id: string): Promise<Script | null> {
 
 let openScriptId: string | null = null
 /** Called once the editor is showing a script: from then on the open script is never replaced underneath it. */
-export function setOpenScript(id: string) {
+export function setOpenScript(id: string | null) {
   openScriptId = id
 }
 
@@ -66,7 +67,31 @@ async function refreshList(): Promise<{ id: string; title: string; updatedAt: nu
   if (!r.ok) throw new Error(String(r.status))
   const data = await r.json()
   set({ usage: data.usage, limits: data.limits, cloudIds: data.scripts.map((s: { id: string }) => s.id) })
+  // Projects and folders changed on another computer (0 means the site has none).
+  if (typeof data.library === 'number' && data.library !== librarySync.get().rev) await pullLibrary()
   return data.scripts
+}
+
+async function pullLibrary() {
+  const r = await api('/library')
+  if (!r.ok) return
+  const { rev, data } = (await r.json()) as { rev: number; data: string | null }
+  mergeFromSite(data, rev)
+}
+
+/** Send projects, folders and what's in them. If another computer got there first, combine the two and try again. */
+async function pushLibrary(keepalive?: boolean): Promise<Partial<CloudStatus> | null> {
+  for (let attempt = 0; attempt < 4 && librarySync.get().dirty; attempt++) {
+    const body = JSON.stringify(readLibrary())
+    const r = await api(`/library?base=${librarySync.get().rev}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body, keepalive: keepalive && body.length < 60_000 })
+    const answer = await r.json().catch(() => ({}))
+    if (r.ok) librarySync.set({ rev: answer.rev, dirty: JSON.stringify(readLibrary()) !== body })
+    else if (r.status === 409) mergeFromSite(answer.data, answer.rev)
+    else if (r.status === 401) return { state: 'error', message: 'You were signed out. Sign in again to keep saving to the site.' }
+    else if (r.status === 429) return { state: 'limit', message: answer.message }
+    else return { state: 'error', message: "Your projects and folders couldn't be saved to the site. It will try again shortly." }
+  }
+  return null
 }
 
 /** Pull in scripts saved from other computers. Run before the app first renders. */
@@ -132,11 +157,12 @@ export async function flush(opts: { keepalive?: boolean; manual?: boolean } = {}
   if (status.state === 'limit' && !opts.manual) return
   const dirty = [...cloudQueue.dirty()]
   const deleted = [...cloudQueue.deleted()]
-  if (!dirty.length && !deleted.length && !opts.manual) return
+  if (!dirty.length && !deleted.length && !librarySync.get().dirty && !opts.manual) return
   busy = true
   set({ state: 'syncing' })
   let outcome: Partial<CloudStatus> = { state: 'saved', message: undefined }
   try {
+    outcome = { ...outcome, ...(await pushLibrary(opts.keepalive)) }
     for (const id of deleted) {
       const r = await api(`/scripts/${id}`, { method: 'DELETE', keepalive: opts.keepalive })
       if (r.ok || r.status === 404) {
@@ -176,6 +202,7 @@ export async function flush(opts: { keepalive?: boolean; manual?: boolean } = {}
           const copy = normalizeScript({ ...theirs, id: newId(), drive: undefined, archivedAt: undefined })
           copy.titlePage = { ...copy.titlePage, title: `${theirs.titlePage.title || 'Untitled'} (from another computer)` }
           storeScript(copy)
+          placeCopy(id, copy.id)
           cloudQueue.markDirty(copy.id)
           // From here on this computer's version replaces the one on the site.
           cloudQueue.setSynced(id, { at: theirs.updatedAt, sig: '' })
