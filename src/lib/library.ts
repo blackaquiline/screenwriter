@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import { canonical, emptyLibrary, mergeLibraries, parseLibrary, placeOf, type Container, type Library } from './libraryModel'
+import { canonical, childrenOf, emptyLibrary, mergeLibraries, movedOrder, parseLibrary, placeOf, TOP, WORKING, workingIds, type Container, type Library } from './libraryModel'
 import { NS, newId } from './storage'
 
 /** Projects and folders, as kept in this browser. cloud.ts saves them to the site. */
@@ -88,6 +88,23 @@ export const setWorkingOn = (ids: string[], on: boolean) =>
   edit((lib) => {
     for (const id of ids) lib.working[id] = { on, at: after(lib.working[id]?.at) }
   })
+
+/** An empty order goes back to the usual one. */
+export const setOrder = (group: string, ids: string[]) =>
+  edit((lib) => {
+    lib.orders[group] = { ids, at: after(lib.orders[group]?.at) }
+  })
+
+/** Move a card to a place (from 0) among the ones shown in its group. */
+export function moveInOrder(group: string, shown: string[], id: string, to: number) {
+  const lib = readLibrary()
+  const stored = lib.orders[group]?.ids ?? []
+  const now = group === WORKING ? workingIds(lib) : childrenOf(lib, group === TOP ? undefined : group).map((c) => c.id)
+  // Cards added since the order was made, where they show now: new marks first, new projects and folders last.
+  const known = new Set(stored)
+  const added = now.filter((x) => !known.has(x))
+  setOrder(group, movedOrder(group === WORKING ? [...added, ...stored] : [...stored, ...added], shown, id, to))
+}
 
 /** For a file that was just made: put it where it belongs. Never stops the file from opening. */
 export function placeNewFile(id: string, container: string | undefined) {

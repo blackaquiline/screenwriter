@@ -28,6 +28,7 @@ export function WorkingCard({
   load,
   onOpen,
   menu,
+  grip,
 }: {
   file: WorkingFile
   /** The project (or folder that stands on its own) the file is in. */
@@ -36,6 +37,7 @@ export function WorkingCard({
   load: (id: string) => Script | null
   onOpen: () => void
   menu: ReactNode
+  grip?: ReactNode
 }) {
   const authors = file.author.split('\n').map((a) => a.trim()).filter(Boolean).join(', ')
   const row = (label: string, value: ReactNode) =>
@@ -51,7 +53,7 @@ export function WorkingCard({
         <PageThumbnail id={file.id} version={file.updatedAt} load={load} />
       </button>
       <div className="min-w-0 flex-1">
-        <button className="mr-8 line-clamp-3 max-w-[calc(100%-2rem)] text-left text-[17px] leading-snug font-bold break-words hover:text-[var(--accent)]" title={`Open ${file.title}`} onClick={onOpen}>
+        <button className="mr-14 line-clamp-3 max-w-[calc(100%-3.5rem)] text-left text-[17px] leading-snug font-bold break-words hover:text-[var(--accent)]" title={`Open ${file.title}`} onClick={onOpen}>
           {file.title}
         </button>
         <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[12.5px] leading-snug">
@@ -73,7 +75,10 @@ export function WorkingCard({
           {row('Changed', changed)}
         </dl>
       </div>
-      <div className="absolute top-2.5 right-2.5">{menu}</div>
+      <div className="absolute top-2.5 right-2.5 flex items-center">
+        {grip}
+        {menu}
+      </div>
     </article>
   )
 }

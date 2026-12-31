@@ -1,6 +1,6 @@
 /**
  * How files are organized: projects, folders, which one each file is in, and which files are
- * marked as currently being worked on.
+ * marked as currently being worked on, and the order the person put them in.
  *
  * Kept apart from the files themselves, so moving a file never touches (or conflicts with) its
  * text. Every entry carries the time it was last changed, and deleted projects and folders leave
@@ -25,14 +25,24 @@ export interface WorkingMark {
   on: boolean
   at: number
 }
+/** The person's own order for one group of cards. With no ids, the group is in its usual order. */
+export interface Order {
+  ids: string[]
+  at: number
+}
+/** What an order is for: the main list, "Currently working on", or the id of a project (for the folders in it). */
+export const TOP = 'top'
+export const WORKING = 'working'
+
 export interface Library {
   containers: Record<string, Container>
   places: Record<string, Place>
   /** By file id. */
   working: Record<string, WorkingMark>
+  orders: Record<string, Order>
 }
 
-export const emptyLibrary = (): Library => ({ containers: {}, places: {}, working: {} })
+export const emptyLibrary = (): Library => ({ containers: {}, places: {}, working: {}, orders: {} })
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -46,6 +56,8 @@ export function parseLibrary(raw: string | null | undefined): Library {
       if (isObject(c) && typeof c.name === 'string' && typeof c.at === 'number' && (c.kind === 'project' || c.kind === 'folder')) out.containers[id] = c as unknown as Container
     for (const [id, p] of Object.entries(isObject(data.places) ? data.places : {})) if (isObject(p) && typeof p.at === 'number') out.places[id] = p as unknown as Place
     for (const [id, w] of Object.entries(isObject(data.working) ? data.working : {})) if (isObject(w) && typeof w.at === 'number') out.working[id] = { on: w.on === true, at: w.at }
+    for (const [group, o] of Object.entries(isObject(data.orders) ? data.orders : {}))
+      if (isObject(o) && typeof o.at === 'number' && Array.isArray(o.ids)) out.orders[group] = { ids: o.ids.filter((id) => typeof id === 'string'), at: o.at }
   } catch {
     /* nothing stored yet */
   }
@@ -69,6 +81,7 @@ export const mergeLibraries = (a: Library, b: Library): Library => ({
   containers: mergeEntries(a.containers, b.containers),
   places: mergeEntries(a.places, b.places),
   working: mergeEntries(a.working, b.working),
+  orders: mergeEntries(a.orders, b.orders),
 })
 
 export const isWorkingOn = (lib: Library, fileId: string) => !!lib.working[fileId]?.on
@@ -94,12 +107,45 @@ export function placeOf(lib: Library, fileId: string): string | undefined {
 
 export type ContainerRow = Container & { id: string }
 
-/** Projects and folders directly inside a project, or at the top level, by name. */
+/** Projects first, then by name. */
+const byName = (a: ContainerRow, b: ContainerRow) =>
+  a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) : a.kind === 'project' ? -1 : 1
+
+export const hasOrder = (lib: Library, group: string) => !!lib.orders[group]?.ids.length
+
+/** Projects and folders directly inside a project, or at the top level, in the person's own order (new ones last) or by name. */
 export function childrenOf(lib: Library, parent?: string): ContainerRow[] {
-  return Object.entries(lib.containers)
+  const rows = Object.entries(lib.containers)
     .filter(([id, c]) => (c.parent ?? undefined) === parent && getContainer(lib, id))
     .map(([id, c]) => ({ ...c, id }))
-    .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) : a.kind === 'project' ? -1 : 1))
+    .sort(byName)
+  const group = parent ?? TOP
+  if (!hasOrder(lib, group)) return rows
+  const place = new Map(lib.orders[group].ids.map((id, i) => [id, i]))
+  const placeOfRow = (c: ContainerRow) => place.get(c.id) ?? Infinity
+  return rows.sort((a, b) => (placeOfRow(a) === placeOfRow(b) ? a.createdAt - b.createdAt : placeOfRow(a) - placeOfRow(b)))
+}
+
+/** Every file marked as being worked on, in the person's own order. Newly marked ones come first, newest mark first. */
+export function workingIds(lib: Library): string[] {
+  const place = new Map((lib.orders[WORKING]?.ids ?? []).map((id, i) => [id, i]))
+  const placeOfId = (id: string) => place.get(id) ?? -1
+  return Object.keys(lib.working)
+    .filter((id) => lib.working[id].on)
+    .sort((a, b) => (placeOfId(a) === placeOfId(b) ? lib.working[b].at - lib.working[a].at : placeOfId(a) - placeOfId(b)))
+}
+
+/**
+ * The order to store after moving one card to a place (from 0) among the cards shown. "stored" may
+ * also name cards that aren't shown now, such as an archived file or a deleted folder: they stay
+ * next to the same cards, so they come back where they were.
+ */
+export function movedOrder(stored: string[], shown: string[], id: string, to: number): string[] {
+  const rest = shown.filter((x) => x !== id)
+  const all = stored.filter((x) => x !== id)
+  const next = rest[to]
+  all.splice(next === undefined ? all.indexOf(rest[rest.length - 1]) + 1 : all.indexOf(next), 0, id)
+  return all
 }
 
 /** "Project / Folder", or an empty string for the top level. */

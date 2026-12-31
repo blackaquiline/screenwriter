@@ -82,7 +82,7 @@ export interface ContainerActions {
   onDelete: (c: ContainerRow) => void
 }
 
-export function ContainerMenu({ c, align, onRename, onMove, onDelete }: { c: ContainerRow; align?: 'left' | 'right' } & ContainerActions) {
+export function ContainerMenu({ c, align, order, onRename, onMove, onDelete }: { c: ContainerRow; align?: 'left' | 'right'; order?: (close: () => void) => ReactNode } & ContainerActions) {
   const run = (close: () => void, fn: (c: ContainerRow) => void) => () => {
     close()
     fn(c)
@@ -91,6 +91,7 @@ export function ContainerMenu({ c, align, onRename, onMove, onDelete }: { c: Con
     <CardMenu label={`Options for ${c.name}`} align={align}>
       {(close) => (
         <>
+          {order?.(close)}
           <MenuItem icon={<Pencil size={14} />} onClick={run(close, onRename)}>
             Rename
           </MenuItem>
@@ -120,13 +121,22 @@ export function ContainerTile({ id, kind, large = false }: { id: string; kind: K
   )
 }
 
-export function ContainerCard({ c, detail, onOpen, onDropFiles, ...actions }: { c: ContainerRow; detail: string; onOpen: () => void; onDropFiles: (ids: string[]) => void } & ContainerActions) {
+export function ContainerCard({
+  c,
+  detail,
+  onOpen,
+  onDropFiles,
+  grip,
+  order,
+  ...actions
+}: { c: ContainerRow; detail: string; onOpen: () => void; onDropFiles: (ids: string[]) => void; grip?: ReactNode; order?: (close: () => void) => ReactNode } & ContainerActions) {
   const { over, handlers } = useFileDrop(onDropFiles)
   return (
     <div
       {...handlers}
       className={`relative flex items-center gap-1 rounded-xl border bg-[var(--panel)] pr-1.5 hover:bg-[var(--hover)] ${over ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border)]'}`}
     >
+      {grip && <span className="-mr-3 pl-1">{grip}</span>}
       <button className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left" title={`Open ${c.name}`} onClick={onOpen}>
         <ContainerTile id={c.id} kind={c.kind} />
         <span className="min-w-0">
@@ -134,7 +144,7 @@ export function ContainerCard({ c, detail, onOpen, onDropFiles, ...actions }: { 
           <span className="block truncate text-[11.5px] text-[var(--muted)]">{detail}</span>
         </span>
       </button>
-      <ContainerMenu c={c} {...actions} />
+      <ContainerMenu c={c} order={order} {...actions} />
     </div>
   )
 }
