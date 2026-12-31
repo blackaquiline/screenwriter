@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, LayoutGrid, List, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, History, LayoutGrid, List, PenLine, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 import { buildScriptFile, buildZip, defaultExportOptions, jsonToBlocks, type DocumentFormat, type ScriptFormat } from '../lib/exportFiles'
 import { blockText, paginate } from '../lib/layout'
 import { createContainer, moveFolder, placeCopy, placeFiles, readLibrary, renameContainer, setContainerDeleted, useLibrary } from '../lib/library'
 import { childrenOf, getContainer, pathOf, placeOf, type Container, type ContainerRow } from '../lib/libraryModel'
 import { pdfErrorMessage } from '../lib/pdfLoader'
-import { FREE_MODE, NS, cloudQueue, deleteScript, duplicateOf, lastExported, listScripts, loadScript, markExported, saveOtherScript, setArchived } from '../lib/storage'
+import { FREE_MODE, NS, cloudQueue, currentFile, deleteScript, duplicateOf, lastExported, listScripts, loadScript, markExported, saveOtherScript, setArchived } from '../lib/storage'
 import type { Script } from '../lib/types'
 import { countWords, documentText } from '../lib/document'
 import { safeName } from '../lib/download'
@@ -453,7 +453,13 @@ export function ScriptsHome({
       onChange={(e) => pick(r.id, !!(e.nativeEvent as MouseEvent).shiftKey)}
     />
   )
-  const openBadge = <span className="flex-none rounded bg-[var(--accent-soft)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--accent)]">Open</span>
+  /** The file Home's Continue button reopens. With a file open in the editor, that is the last viewed one. */
+  const lastViewed = currentId || currentFile()?.id
+  const viewedTag = (
+    <span className="inline-flex flex-none items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10.5px] leading-[1.4] font-semibold text-[var(--panel)]">
+      {currentId ? <PenLine size={11} /> : <History size={11} />} {currentId ? 'Open now' : 'Last viewed'}
+    </span>
+  )
   const emptyText = () => {
     if (q || show !== 'all') return archiveView ? 'Nothing in the Archive matches your search.' : 'Nothing matches your search.'
     if (archiveView) {
@@ -687,14 +693,14 @@ export function ScriptsHome({
                     className={`group relative rounded-xl border bg-[var(--panel)] hover:border-[var(--accent)] ${selected.has(r.id) ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'}`}
                   >
                     <button className="block w-full text-left" title={`Open ${r.title}`} onClick={() => openRow(r)}>
-                      <span className="block h-36 overflow-hidden rounded-t-xl bg-[var(--hover)] pt-4">
+                      <span className="relative block h-36 overflow-hidden rounded-t-xl bg-[var(--hover)] pt-4">
+                        {r.id === lastViewed && <span className="absolute bottom-2 left-2 z-[1] flex">{viewedTag}</span>}
                         <PagePreview lines={r.preview} document={r.kind === 'document'} />
                       </span>
                       <span className="block border-t border-[var(--border)] p-3">
                         <span className="flex items-center gap-1.5 text-[13px] font-semibold">
                           <KindIcon kind={r.kind} className="text-[var(--muted)]" />
                           <span className="truncate">{r.title}</span>
-                          {r.id === currentId && openBadge}
                         </span>
                         <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
                           <span className="truncate">
@@ -794,7 +800,7 @@ export function ScriptsHome({
                         >
                           <KindIcon kind={r.kind} className="text-[var(--muted)]" />
                           <span className="truncate">{r.title}</span>
-                          {open && openBadge}
+                          {r.id === lastViewed && viewedTag}
                         </button>
                         <span className="block truncate pl-[22px] text-[11.5px] text-[var(--muted)]">
                           {[mixed && pathOf(library, places.get(r.id)), r.kind === 'document' ? 'Document' : 'Script', r.author && `by ${r.author}`, `${r.words.toLocaleString()} words`, r.archivedAt ? `archived ${new Date(r.archivedAt).toLocaleDateString()}` : `created ${new Date(r.createdAt).toLocaleDateString()}`].filter(Boolean).join(' · ')}
