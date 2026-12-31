@@ -6,10 +6,15 @@ export interface AccountView {
   admin: boolean
   notice?: { kind: 'ok' | 'err'; html: string }
   /** Which form the notice belongs to, so an error shows next to the right one. */
-  form?: 'rename' | 'password'
+  form?: 'rename' | 'password' | 'email'
   /** What the person typed as their new username, kept after an error. */
   typedName?: string
+  typedEmail?: string
   kvMissing?: boolean
+  /** Sign-in codes by email are on. */
+  codesOn?: boolean
+  /** The verified address (for the admin, the one set in Cloudflare). */
+  email?: string
 }
 
 export function accountPage(v: AccountView): string {
@@ -19,7 +24,8 @@ export function accountPage(v: AccountView): string {
   const body = v.admin
     ? `<section class="card"><h2>Your sign-in</h2>
 <p>You're the admin, <b>${n}</b>. The admin username and password are kept in Cloudflare, not on this site, so they can't be changed here.</p>
-<p class="muted">To change them, open this site's Worker in the Cloudflare dashboard, go to Settings &gt; Variables and Secrets, and edit <code>AUTH_USER</code> or <code>AUTH_PASSWORD</code>. Changing either one signs everybody out.</p>
+<p class="muted">To change them, open this site's Worker in the Cloudflare dashboard, go to Settings &gt; Variables and Secrets, and edit <code>AUTH_USER</code> or <code>AUTH_PASSWORD</code>. Changing either one signs you out everywhere.</p>
+<p class="muted">${v.codesOn ? `Sign-in codes go to <b>${esc(v.email ?? '')}</b>. To change that, edit <code>ADMIN_EMAIL</code> in the same place.` : 'Sign-in codes by email are off. <a href="/admin">Manage accounts</a> shows what is missing.'}</p>
 </section>`
     : v.kvMissing
       ? `<div class="notice err">Account storage isn't connected yet, so accounts can't be changed. Ask the admin to add the <code>USERS</code> KV binding.</div>`
@@ -35,6 +41,21 @@ ${notice('rename')}
   <input id="rp" name="current" type="password" autocomplete="current-password" required>
   <button>Change username</button>
 </form></section>
+<section class="card" id="email"><h2>Email</h2>
+${
+  v.codesOn
+    ? `<p class="muted">Sign-in codes go to <b>${esc(v.email ?? '')}</b>. A new address is used once you enter the code sent to it.</p>
+${notice('email')}
+<form method="post" autocomplete="off">
+  <input type="hidden" name="action" value="email">
+  <label for="ne">New email address</label>
+  <input id="ne" name="email" type="email" autocomplete="email" required value="${esc(v.typedEmail ?? '')}">
+  <label for="ep">Current password</label>
+  <input id="ep" name="current" type="password" autocomplete="current-password" required>
+  <button>Send a code to it</button>
+</form>`
+    : '<p class="muted">Sign-in codes by email are not turned on for this site yet.</p>'
+}</section>
 <section class="card" id="password"><h2>Password</h2>
 <p class="muted">Changing your password signs you out on your other computers and browsers.</p>
 ${notice('password')}

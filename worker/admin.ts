@@ -16,6 +16,9 @@ export interface AdminView {
   kvMissing?: boolean
   /** Set when the admin clicked Delete: show the confirmation step for this account. */
   confirmDelete?: string
+  /** Settings still needed before emailed sign-in codes turn on. Empty when they are on. */
+  codesMissing: string[]
+  adminEmail?: string
 }
 
 export function adminPage(v: AdminView): string {
@@ -32,6 +35,7 @@ export function adminPage(v: AdminView): string {
   <td><b>${esc(u.name)}</b>${u.formerNames?.length ? `<div class="muted" style="font-size:12px">was ${u.formerNames.map(esc).join(', ')}</div>` : ''}</td>
   <td data-l="Created">${when(u.createdAt)}</td>
   <td data-l="Last sign-in">${when(u.lastLogin)}</td>
+  <td data-l="Email" style="overflow-wrap:anywhere">${u.email ? esc(u.email) : '<span class="muted">not verified</span>'}</td>
   <td data-l="Cloud saves">${cloud(u.name)}</td>
   <td><div class="actions">
     <form method="post" class="inline">
@@ -39,6 +43,12 @@ export function adminPage(v: AdminView): string {
       <input name="password" placeholder="New password" minlength="8" required aria-label="New password for ${esc(u.name)}">
       <button class="ghost">Reset password</button>
     </form>
+    ${
+      u.email
+        ? `<form method="post" class="inline"><input type="hidden" name="action" value="clear-email"><input type="hidden" name="username" value="${esc(u.name)}">
+      <button class="ghost" title="For someone who lost access to their email. Signs them out; they verify a new address at their next sign-in.">Remove email</button></form>`
+        : ''
+    }
     <form method="post" class="inline">
       <input type="hidden" name="action" value="confirm-delete"><input type="hidden" name="username" value="${esc(u.name)}">
       <button class="danger" aria-label="Delete ${esc(u.name)}">Delete</button>
@@ -57,7 +67,7 @@ export function adminPage(v: AdminView): string {
 header{display:flex;align-items:center;gap:16px;padding:14px max(4vw,16px);border-bottom:1px solid var(--line);background:var(--card)}
 .logo{font:700 18px "Courier Prime","Courier New",monospace;letter-spacing:.03em}header nav{margin-left:auto;display:flex;gap:16px;font-size:14px}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-main{max-width:920px;margin:0 auto;padding:28px max(4vw,16px) 60px}
+main{max-width:1080px;margin:0 auto;padding:28px max(4vw,16px) 60px}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 12px}.muted{color:var(--muted)}p.lede{margin:0 0 24px;color:var(--muted)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:20px}
 .grid{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}@media(max-width:640px){.grid{grid-template-columns:1fr}}
@@ -78,6 +88,12 @@ code{font:14px "Courier Prime","Courier New",monospace;background:color-mix(in s
 <h1>Accounts</h1>
 <p class="lede">Make accounts for other people. They can sign in and write, but they can't see this page or anyone else's scripts. You're signed in as <b>${esc(v.admin)}</b> (admin).</p>
 ${v.notice ? `<div class="notice ${v.notice.kind}">${v.notice.html}</div>` : ''}
+<section class="card"><h2>Sign-in codes by email: ${v.codesMissing.length ? 'off' : 'on'}</h2>
+<p class="muted" style="margin:0;font-size:14px">${
+    v.codesMissing.length
+      ? `Sign-in needs only a password until this is set up. Still missing in Cloudflare: ${v.codesMissing.map((m) => `<code>${m}</code>`).join(', ')}.`
+      : `Everyone needs a verified email and a code to sign in. Yours go to <b>${esc(v.adminEmail ?? '')}</b>.`
+  }</p></section>
 ${
   v.kvMissing
     ? `<div class="notice err">Account storage isn't connected yet. In Cloudflare, add a KV namespace binding named <code>USERS</code> to this Worker, then reload.</div>`
@@ -92,7 +108,7 @@ ${
 ${v.usage ? `<p class="muted" style="margin:-6px 0 12px;font-size:13px">Each person can keep up to 25 scripts (25 MB) on the site. Your own cloud saves: ${mine && mine.scripts ? `${mine.scripts} scripts, ${size(mine.bytes)}` : 'none yet'}.</p>` : ''}
 ${
   v.users.length
-    ? `<table><thead><tr><th>Username</th><th>Created</th><th>Last sign-in</th><th>Cloud saves</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+    ? `<table><thead><tr><th>Username</th><th>Created</th><th>Last sign-in</th><th>Email</th><th>Cloud saves</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
     : '<p class="empty">No accounts yet. Create one above.</p>'
 }
 </section>`
