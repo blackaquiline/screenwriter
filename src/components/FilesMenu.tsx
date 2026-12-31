@@ -1,6 +1,8 @@
 import { ChevronDown, Clapperboard, Copy, FileText, Files, LogOut, Pencil, Plus, Settings, Trash2, Upload } from 'lucide-react'
 import { useState } from 'react'
-import { createDocument, createScript, deleteScript, duplicateOf, FREE_MODE, listScripts, loadScript, ME, nextFile } from '../lib/storage'
+import { binFiles } from '../lib/bin'
+import { binChanged } from '../lib/cloud'
+import { createDocument, createScript, duplicateOf, FREE_MODE, listFiles, loadScript, ME, nextFile } from '../lib/storage'
 import { placeCopy, useLibrary } from '../lib/library'
 import { pathOf, placeOf } from '../lib/libraryModel'
 import type { Script } from '../lib/types'
@@ -12,7 +14,7 @@ export function KindIcon({ kind, size = 14, className = '' }: { kind?: 'document
   return <Icon size={size} className={`flex-none ${className}`} aria-label={kind === 'document' ? 'Document' : 'Script'} />
 }
 
-/** The top-left menu in both editors: every script and document that isn't archived, plus new, import, rename, copy and delete. */
+/** The top-left menu in both editors: every script and document that isn't archived or deleted, plus new, import, rename, copy and delete. */
 export function FilesMenu({
   current,
   getCurrent,
@@ -69,7 +71,7 @@ export function FilesMenu({
           <div className="my-1 h-px bg-[var(--border)]" />
           <div className="px-2.5 pt-1 pb-1 text-[11px] font-semibold text-[var(--muted)] uppercase">Scripts and documents</div>
           <div className="thin-scroll max-h-80 overflow-y-auto">
-            {listScripts().filter((m) => !m.archived || m.id === current.id).map((m) => (
+            {listFiles().filter((m) => !m.archived || m.id === current.id).map((m) => (
               <div key={m.id}>
                 <div className={`ui-menu-item group !gap-2 ${m.id === current.id ? 'selected' : ''}`}>
                   <button
@@ -104,8 +106,15 @@ export function FilesMenu({
                       title={`Delete ${m.kind === 'document' ? 'document' : 'script'} (click twice)`}
                       onClick={() => {
                         if (pendingDelete !== m.id) return setPendingDelete(m.id)
-                        deleteScript(m.id)
                         setPendingDelete(null)
+                        try {
+                          binFiles([m.id], m.id === current.id ? getCurrent() : undefined)
+                        } catch (e) {
+                          console.error('Deleting failed', e)
+                          return onToast("This browser's storage is full, so the file couldn't move to the recycle bin. Empty the bin in All files first.")
+                        }
+                        onToast(`Moved "${m.title}" to the recycle bin`)
+                        binChanged()
                         refresh((n) => n + 1)
                         if (m.id === current.id) {
                           // Deleted the open file: open the next one, or a blank page if none are left.

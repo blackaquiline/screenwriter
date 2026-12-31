@@ -41,7 +41,7 @@ import { autoTitled, countWords, geometryOf, headerFooter, hfInset, normalizeDoc
 import { download } from './lib/download'
 import * as gdrive from './lib/gdrive'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
-import { createDocument, createScript, dailyBaseline, FREE_MODE, lastExported, loadPrefs, loadScript, markExported, newId, nextFile, normalizeScript, saveOtherScript, savePrefs, saveScript, type Prefs } from './lib/storage'
+import { createDocument, createScript, dailyBaseline, FREE_MODE, isDeletedFile, lastExported, loadPrefs, loadScript, markExported, newId, nextFile, normalizeScript, saveOtherScript, savePrefs, saveScript, type Prefs } from './lib/storage'
 import { PAGE, uid, type CommentThread, type DocSettings, type Script, type StoryNotes } from './lib/types'
 import { spell } from './spell/engine'
 import { SpellCheck as SpellCheckExtension } from './spell/plugin'
@@ -202,7 +202,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
         console.error('Saving failed', e)
         unsavedRef.current = true
         setSaveState('failed')
-        showToast("This browser's storage is full, so the latest changes aren't saved. Delete a file or a picture, or export a copy now.")
+        showToast("This browser's storage is full, so the latest changes aren't saved. Export a copy now, then delete a picture or empty the recycle bin.")
       }
       setScript(next)
     },
@@ -260,7 +260,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
         return true
       } catch (e) {
         console.error('Saving failed', e)
-        showToast("This browser's storage is full, so this document can't be closed safely. Export a copy, or delete a file or picture first.")
+        showToast("This browser's storage is full, so this document can't be closed safely. Export a copy, or delete a picture or empty the recycle bin first.")
         return false
       }
     },
@@ -292,7 +292,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
         else showToast('That marker is no longer in this document')
         return
       }
-      const s = loadScript(h.scriptId)
+      const s = isDeletedFile(h.scriptId) ? null : loadScript(h.scriptId)
       if (s) openFile(s)
       else showToast("That marker's file isn't on this device")
     }

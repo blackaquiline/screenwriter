@@ -1,7 +1,9 @@
+import { binCopy, eraseGone, expireBin, hasOverdue } from './bin'
+import { isGone } from './libraryModel'
 import { librarySync, mergeFromSite, placeCopy, readLibrary } from './library'
 import { withTitle } from './document'
 import type { Script } from './types'
-import { FREE_MODE, ME, cloudQueue, listScripts, loadScript, newId, normalizeScript, removeLocalScript, storeScript } from './storage'
+import { FREE_MODE, ME, cloudQueue, isDeletedFile, listScripts, loadScript, newId, normalizeScript, removeLocalScript, storeScript } from './storage'
 
 /**
  * Cloud save for signed-in people. The browser stays the main copy (so writing
@@ -20,7 +22,8 @@ export interface CloudStatus {
   state: 'off' | 'idle' | 'syncing' | 'saved' | 'offline' | 'error' | 'full' | 'limit'
   lastSync?: number
   message?: string
-  usage?: { scripts: number; bytes: number; savesToday: number }
+  /** Files in the recycle bin are counted apart, but take up space (bytes) like the rest. */
+  usage?: { scripts: number; binned: number; bytes: number; savesToday: number }
   limits?: { maxScripts: number; maxUserBytes: number; maxScriptBytes: number; dailySaves: number }
   cloudIds?: string[]
 }
@@ -53,6 +56,9 @@ async function fetchScript(id: string): Promise<Script | null> {
   return r.ok ? normalizeScript((await r.json()) as Script) : null
 }
 
+/** The site's clock, so a computer with the wrong date doesn't empty the recycle bin early. */
+let siteTime: number | undefined
+
 let openScriptId: string | null = null
 /** Called once the editor is showing a script: from then on the open script is never replaced underneath it. */
 export function setOpenScript(id: string | null) {
@@ -66,6 +72,7 @@ async function refreshList(): Promise<{ id: string; title: string; updatedAt: nu
     return null
   }
   if (!r.ok) throw new Error(String(r.status))
+  siteTime = Date.parse(r.headers.get('date') ?? '') || undefined
   const data = await r.json()
   set({ usage: data.usage, limits: data.limits, cloudIds: data.scripts.map((s: { id: string }) => s.id) })
   // Projects and folders changed on another computer (0 means the site has none).
@@ -102,6 +109,8 @@ export async function initialSync(): Promise<void> {
   try {
     const remote = await refreshList()
     if (!remote) return
+    eraseGone()
+    const lib = readLibrary()
     const dirty = cloudQueue.dirty()
     const deleted = cloudQueue.deleted()
     const synced = cloudQueue.synced()
@@ -109,6 +118,10 @@ export async function initialSync(): Promise<void> {
     let pickCurrent = !listScripts().length
     for (const r of remote) {
       if (deleted.has(r.id) || r.id === openScriptId) continue
+      if (isGone(lib, r)) {
+        cloudQueue.markDeleted(r.id) // deleted for good, but the site wasn't told yet
+        continue
+      }
       const local = loadScript(r.id)
       if (local && (synced[r.id]?.at === r.updatedAt || dirty.has(r.id))) continue // up to date, or edited here (sent on the next sync)
       if (local && local.updatedAt >= r.updatedAt) continue
@@ -117,7 +130,7 @@ export async function initialSync(): Promise<void> {
       storeScript(s)
       cloudQueue.setSynced(s.id, { at: r.updatedAt, sig: sigOf(s) })
       // On a computer with no scripts yet, open the most recent one from the site.
-      if (pickCurrent && !s.archivedAt) {
+      if (pickCurrent && !s.archivedAt && !isDeletedFile(s.id)) {
         cloudQueue.setCurrent(s.id)
         pickCurrent = false
       }
@@ -128,6 +141,8 @@ export async function initialSync(): Promise<void> {
     if (remote.length) {
       for (const m of listScripts()) {
         if (remoteIds.has(m.id) || !synced[m.id] || m.id === openScriptId) continue
+        // Restored here while another computer was deleting it for good: it goes back to the site (below).
+        if (lib.bin[m.id] && !lib.bin[m.id].deletedAt) continue
         const local = loadScript(m.id)
         const unchanged = !dirty.has(m.id) || (local && sigOf(local) === synced[m.id].sig)
         if (unchanged) {
@@ -157,15 +172,25 @@ export async function flush(opts: { keepalive?: boolean; manual?: boolean } = {}
   if (!CLOUD_ENABLED || busy) return
   if (status.state === 'limit' && !opts.manual) return
   const dirty = [...cloudQueue.dirty()]
-  const deleted = [...cloudQueue.deleted()]
-  if (!dirty.length && !deleted.length && !librarySync.get().dirty && !opts.manual) return
+  const overdue = hasOverdue()
+  if (!dirty.length && !cloudQueue.deleted().size && !overdue && !librarySync.get().dirty && !opts.manual) return
   busy = true
   set({ state: 'syncing' })
   let outcome: Partial<CloudStatus> = { state: 'saved', message: undefined }
   try {
-    outcome = { ...outcome, ...(await pushLibrary(opts.keepalive)) }
-    for (const id of deleted) {
-      const r = await api(`/scripts/${id}`, { method: 'DELETE', keepalive: opts.keepalive })
+    // Another computer may have restored a file since this one last looked, so ask before emptying anything.
+    if (overdue && (await refreshList())) expireBin(Math.min(Date.now(), siteTime ?? Date.now()))
+    const refused = await pushLibrary(opts.keepalive)
+    outcome = { ...outcome, ...refused }
+    if (!refused) eraseGone(openScriptId)
+    const { bin } = readLibrary()
+    for (const id of refused ? [] : cloudQueue.deleted()) {
+      if (bin[id] && !bin[id].gone) {
+        cloudQueue.clearDeleted(id) // restored on another computer
+        continue
+      }
+      // A version saved after the file was deleted is kept.
+      const r = await api(`/scripts/${id}${bin[id] ? `?before=${bin[id].deletedAt}` : ''}`, { method: 'DELETE', keepalive: opts.keepalive })
       if (r.ok || r.status === 404) {
         cloudQueue.clearDeleted(id)
         cloudQueue.setSynced(id, null)
@@ -203,6 +228,7 @@ export async function flush(opts: { keepalive?: boolean; manual?: boolean } = {}
           const copy = withTitle(normalizeScript({ ...theirs, id: newId(), drive: undefined, archivedAt: undefined }), `${theirs.titlePage.title || 'Untitled'} (from another computer)`)
           storeScript(copy)
           placeCopy(id, copy.id)
+          binCopy(id, copy.id)
           cloudQueue.markDirty(copy.id)
           // From here on this computer's version replaces the one on the site.
           cloudQueue.setSynced(id, { at: theirs.updatedAt, sig: '' })
@@ -245,6 +271,13 @@ function push(s: Script, base: number, keepalive?: boolean) {
     body,
     keepalive: keepalive && body.length < 60_000, // browsers cap keepalive bodies at 64 KB
   })
+}
+
+/** After files went to the recycle bin or left it: tell the site, or without one, empty what's overdue. */
+export function binChanged() {
+  if (CLOUD_ENABLED) return void flush()
+  expireBin()
+  eraseGone()
 }
 
 let started = false

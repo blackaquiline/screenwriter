@@ -59,6 +59,7 @@ export function CloudButton({ scriptId, onChange }: { scriptId?: string; onChang
             {st.usage && st.limits && (
               <div>
                 Using {st.usage.scripts} of {st.limits.maxScripts} files, {size(st.usage.bytes)} of {size(st.limits.maxUserBytes)}
+                {st.usage.binned > 0 && ` (${size(st.usage.bytes)} includes ${st.usage.binned} in the recycle bin)`}
               </div>
             )}
           </div>

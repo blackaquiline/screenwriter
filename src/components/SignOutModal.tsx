@@ -10,7 +10,7 @@ function unsavedFiles() {
   const dirty = cloudQueue.dirty()
   const onSite = new Set(getCloudStatus().cloudIds ?? [])
   const files: { id: string; title: string }[] = listScripts().filter((m) => dirty.has(m.id) || !onSite.has(m.id))
-  return librarySync.get().dirty ? [{ id: 'library', title: 'Your projects and folders (which files are in them, and which are marked as working on)' }, ...files] : files
+  return librarySync.get().dirty ? [{ id: 'library', title: 'Your projects and folders (which files are in them, which are marked as working on, and which are in the recycle bin)' }, ...files] : files
 }
 
 /**
@@ -40,7 +40,7 @@ export function SignOutModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Sign out and remove files" onClose={onClose} width={460}>
       <div className="space-y-3 text-[13px] leading-relaxed">
-        <p>This signs you out and deletes your files from this browser. Files saved to the site stay there, and come back when you sign in again.</p>
+        <p>This signs you out and removes your files from this browser, including the recycle bin. Files saved to the site stay there, and come back when you sign in again.</p>
         <p>
           <b>Draft snapshots are only in this browser, so they will be deleted for good.</b> Close any other tabs with this app open first.
         </p>

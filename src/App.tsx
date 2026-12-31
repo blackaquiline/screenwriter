@@ -90,6 +90,7 @@ import {
   createScript,
   dailyBaseline,
   loadPrefs,
+  isDeletedFile,
   loadScript,
   FREE_MODE,
   lastExported,
@@ -874,7 +875,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
           return true
         } catch (e) {
           console.error('Saving failed', e)
-          showToast("This browser's storage is full, so this script can't be closed safely. Export a copy, or delete a file first.")
+          showToast("This browser's storage is full, so this script can't be closed safely. Export a copy, or empty the recycle bin first.")
           return false
         }
       }),
@@ -891,7 +892,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
         else showToast('That marker is no longer in this script')
         return
       }
-      const s = loadScript(h.scriptId)
+      const s = isDeletedFile(h.scriptId) ? null : loadScript(h.scriptId)
       if (!s) return showToast("That marker's script isn't on this device")
       pendingMarker.current = h.markerId
       switchRef.current(s)

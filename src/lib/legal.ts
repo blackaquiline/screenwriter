@@ -36,7 +36,7 @@ export const LEGAL: Record<LegalPage, LegalText> = {
           'The main copy of your work is still in your browser. While you are signed in, these are also saved to our site automatically, so you can open them on another computer:',
           [
             'Your scripts and documents, including their notes, comments and cover pages.',
-            'Your projects and folders, and which files are in them.',
+            'Your projects and folders, which files are in them, and which files are in your recycle bin.',
             'Words you add to the spelling dictionary.',
           ],
           'Draft snapshots are not saved to our site. They stay in the browser where you made them.',
@@ -87,9 +87,11 @@ export const LEGAL: Record<LegalPage, LegalText> = {
       {
         heading: 'Keeping and deleting',
         body: [
-          'We keep your files and account until they are deleted. Deleting a file in the app also deletes it from our site the next time the app saves. Archiving a file keeps it.',
-          `To delete your account, email ${CONTACT_EMAIL}. That removes your account, your files saved to our site, your dictionary and your authenticator. Cloudflare can keep recoverable database backups for up to 30 days after that.`,
-          'Copies in your browser and in your Google Drive are yours to remove. On a shared computer, choose "Sign out and remove my files" when you finish, because simply signing out leaves your files in that browser.',
+          'We keep your files and account until they are deleted. Archiving a file keeps it.',
+          'Deleting a file moves it to your recycle bin, where you can restore it for 14 days. It is still kept in your browser and, with an account, on our site during that time. The first time the app runs after the 14 days, it deletes the file for good from both. That happens sooner if you delete it from the recycle bin yourself, or if the bin holds more than 100 files, when the oldest deletions go first.',
+          `To delete your account, email ${CONTACT_EMAIL}. That removes your account, your files saved to our site, including the recycle bin, your dictionary and your authenticator.',
+          'Cloudflare can keep recoverable database backups for up to 30 days after a file or an account is deleted for good.`,
+          'Copies in your browser and in your Google Drive are yours to remove. On a shared computer, choose "Sign out and remove my files" when you finish, because simply signing out leaves your files, and your recycle bin, in that browser.',
         ],
       },
       {
