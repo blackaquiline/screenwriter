@@ -41,7 +41,7 @@ import { importFountain } from './lib/fountain'
 import { blocksToJSON } from './lib/docModel'
 import * as gdrive from './lib/gdrive'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
-import { createDocument, createScript, dailyBaseline, FREE_MODE, lastExported, listScripts, loadPrefs, loadScript, markExported, newId, normalizeScript, saveOtherScript, savePrefs, saveScript, type Prefs } from './lib/storage'
+import { createDocument, createScript, dailyBaseline, FREE_MODE, lastExported, loadPrefs, loadScript, markExported, newId, nextFile, normalizeScript, saveOtherScript, savePrefs, saveScript, type Prefs } from './lib/storage'
 import { PAGE, uid, type CommentThread, type DocSettings, type Script, type StoryNotes } from './lib/types'
 import { spell } from './spell/engine'
 import { SpellCheck as SpellCheckExtension } from './spell/plugin'
@@ -477,7 +477,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
   const restoreFromDrive = (raw: string) => {
     const data = JSON.parse(raw) as { script?: Script }
     if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
-    const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, updatedAt: Date.now() })
+    const s = normalizeScript({ ...data.script, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() })
     s.titlePage = { ...s.titlePage, title: `${s.titlePage.title || 'Untitled'} (from Drive)` }
     openFile(s)
   }
@@ -804,9 +804,9 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
           onDeleted={(id) => {
             if (id !== script.id) return
             // Deleted the open document: open the next file, or a blank script if none are left.
-            const next = listScripts()[0]
-            openFile((next && loadScript(next.id)) || createScript('blank'))
+            openFile(nextFile())
           }}
+          onArchiveCurrent={(archivedAt) => update({ archivedAt })}
           download={download}
           onClose={() => setModal(null)}
         />
