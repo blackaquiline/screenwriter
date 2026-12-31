@@ -544,6 +544,39 @@ body {
   border-radius: 2px;
 }
 
+/* Label pill on a note */
+.note-label {
+  appearance: none;
+  display: block;
+  field-sizing: content;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+}
+.note-label:hover {
+  border-color: var(--muted);
+}
+.note-label:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.note-label.set {
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--label) 16%, var(--panel));
+  color: color-mix(in srgb, var(--label) 60%, var(--text));
+}
+.note-label option {
+  background: var(--panel);
+  color: var(--text);
+}
+
 /* Find and replace */
 .search-match {
   background: rgba(255, 200, 0, 0.35);
