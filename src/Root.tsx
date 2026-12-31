@@ -4,7 +4,7 @@ import DocumentApp from './DocumentApp'
 import HomePage from './components/HomePage'
 import { parseMarkerHash } from './editor/bookmarks'
 import { go, HOME_ENABLED, mayLeave, onRoute, parseRoute, showFileInUrl } from './lib/route'
-import { cloudQueue, currentFile, loadInitialScript, loadScript } from './lib/storage'
+import { cloudQueue, currentFile, isDeletedFile, loadInitialScript, loadScript } from './lib/storage'
 import type { Script } from './lib/types'
 
 /** "n" is new each time a file is opened, so the editor always starts fresh with the file it is given. */
@@ -16,7 +16,7 @@ const opening = (file: Script, modal?: 'title'): Open => ({ file, modal, n: ++op
 /** The file the address asks for: a marker link (#marker=<file>.<marker>) or #file=<id>. */
 function fileInAddress(): Script | null {
   const id = parseMarkerHash(location.hash)?.scriptId ?? parseRoute(location.hash).file
-  return id ? loadScript(id) : null
+  return id && !isDeletedFile(id) ? loadScript(id) : null
 }
 
 /** Shows Home, or the right editor for the open file: screenplays in App, general documents in DocumentApp. */

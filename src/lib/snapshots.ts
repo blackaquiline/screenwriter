@@ -47,3 +47,8 @@ export async function listSnapshots(scriptId: string): Promise<Snapshot[]> {
 
 export const saveSnapshot = (snap: Snapshot) => run('readwrite', (s) => s.put(snap))
 export const deleteSnapshot = (id: string) => run('readwrite', (s) => s.delete(id))
+
+/** For a file that was deleted for good. */
+export async function deleteSnapshotsOf(scriptId: string) {
+  for (const s of await listSnapshots(scriptId)) await deleteSnapshot(s.id)
+}

@@ -67,6 +67,16 @@ The text is in `src/lib/legal.ts`. The Home page's footer and the public homepag
 
 A new document (not a screenplay) is named after its first line of text while that line is being written, cut to about 60 characters. Once there is text after that line, the name stays. `autoTitle` on the file marks a document that is still following its first line. Renaming, importing, duplicating or restoring clears it, and documents made before this existed never had it (`autoTitled` in `src/lib/document.ts`).
 
+## Recycle bin
+
+Deleting a script or document moves it to the recycle bin (the button beside Archived in the file list). From there it can be restored or deleted for good, one at a time, several together, or all with Empty bin. A file is deleted for good 14 days after it was deleted, and when more than 100 files are in the bin, the oldest deletions go first (`BIN_DAYS` and `BIN_MAX` in `src/lib/libraryModel.ts`).
+
+- Which files are deleted is stored with the projects and folders, not in the files, so it follows the person to other computers and the newest of a deletion and a restore wins. A restored file is back in its project or folder, or in no project if that is gone.
+- A file that was changed after it was deleted, on another computer or in another tab, comes out of the bin by itself, so newer writing is never thrown away.
+- The app empties the bin, not the site: overdue files go the first time the app runs after their 14 days. A signed-in app asks the site what other computers did before it empties anything.
+- Files in the bin don't count toward the number of files the site keeps for a person, but they do count toward the storage size.
+- `npm run test:bin` checks the rules and the site's side of them.
+
 ## Archiving
 
 In the file list, tick several scripts or documents to archive, export (as one .zip), duplicate or delete them together. Archiving only sets `archivedAt` on the file: nothing is removed, it is saved to the site and included in Google Drive backups like the rest of the file, and it can be restored from the Archived view. Archived files still count toward the cloud limits.

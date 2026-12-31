@@ -4,11 +4,14 @@
  *
  * Limits keep this well inside Cloudflare's free tier:
  *   - each script is gzipped before it is stored
- *   - at most MAX_SCRIPTS scripts and MAX_USER_BYTES (compressed) per person
+ *   - at most MAX_SCRIPTS scripts and MAX_USER_BYTES (compressed) per person. Files in the
+ *     recycle bin don't count as scripts (there can be BIN_MAX more), but their size does count
  *   - a script can be saved at most once every MIN_SAVE_GAP_MS
  *   - at most DAILY_SAVES saves per person per day
  * The app itself only sends changes about once a minute (see src/lib/cloud.ts).
  */
+
+import { BIN_MAX, isDeleted, parseLibrary } from '../src/lib/libraryModel'
 
 export interface D1Stmt {
   bind(...values: unknown[]): D1Stmt
@@ -97,6 +100,13 @@ export async function renameUserScripts(db: D1, from: string, to: string) {
   await db.batch(['scripts', 'usage', 'library'].map((table) => db.prepare(`UPDATE ${table} SET user = ? WHERE user = ?`).bind(to, from)))
 }
 
+/** The files that aren't in the recycle bin. */
+async function withoutBin<T extends { id: string; updatedAt: number }>(db: D1, user: string, files: T[]): Promise<T[]> {
+  const row = await db.prepare('SELECT data FROM library WHERE user = ?').bind(user).first<{ data: string }>()
+  const lib = parseLibrary(row?.data)
+  return files.filter((f) => !isDeleted(lib, f))
+}
+
 /** Projects and folders. Each save names the version it was based on, and is refused with the current one if that has changed. */
 async function handleLibrary(request: Request, db: D1, user: string): Promise<Response> {
   const current = async () => (await db.prepare('SELECT rev, data FROM library WHERE user = ?').bind(user).first<{ rev: number; data: string }>()) ?? { rev: 0, data: null }
@@ -149,10 +159,11 @@ export async function handleCloud(request: Request, db: D1 | undefined, user: st
       .all<{ id: string; title: string; updatedAt: number; size: number }>()
     const usage = await db.prepare('SELECT saves FROM usage WHERE user = ? AND day = ?').bind(user, today()).first<{ saves: number }>()
     const library = await db.prepare('SELECT rev FROM library WHERE user = ?').bind(user).first<{ rev: number }>()
+    const live = (await withoutBin(db, user, results)).length
     return json({
       scripts: results,
       library: library?.rev ?? 0,
-      usage: { scripts: results.length, bytes: results.reduce((n, r) => n + r.size, 0), savesToday: usage?.saves ?? 0 },
+      usage: { scripts: live, binned: results.length - live, bytes: results.reduce((n, r) => n + r.size, 0), savesToday: usage?.saves ?? 0 },
       limits: { maxScripts, maxUserBytes, maxScriptBytes: LIMITS.maxScriptBytes, dailySaves: LIMITS.dailySaves },
     })
   }
@@ -166,7 +177,10 @@ export async function handleCloud(request: Request, db: D1 | undefined, user: st
   }
 
   if (request.method === 'DELETE') {
-    await db.prepare('DELETE FROM scripts WHERE user = ? AND id = ?').bind(user, id).run()
+    // "before" is when the file was deleted: a version saved after that, from another computer, stays.
+    const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER)
+    if (!Number.isSafeInteger(before)) return json({ error: 'Bad time' }, 400)
+    await db.prepare('DELETE FROM scripts WHERE user = ? AND id = ? AND updated_at <= ?').bind(user, id, before).run()
     return json({ ok: true })
   }
 
@@ -205,12 +219,16 @@ export async function handleCloud(request: Request, db: D1 | undefined, user: st
 
   const data = await gzip(text)
   if (data.byteLength > LIMITS.maxStoredBytes) return json({ error: 'too_big', message: 'This script is too large to save to the cloud.' }, 413)
-  const totals = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(size),0) AS bytes FROM scripts WHERE user = ?').bind(user).first<{ n: number; bytes: number }>()
-  if (!existing && (totals?.n ?? 0) >= maxScripts) {
-    return json({ error: 'full', message: `Cloud storage holds up to ${maxScripts} scripts. Delete one you no longer need to save new ones.` }, 507)
+  const { results: files } = await db.prepare('SELECT id, updated_at AS updatedAt, size FROM scripts WHERE user = ?').bind(user).all<{ id: string; updatedAt: number; size: number }>()
+  if (!existing) {
+    const saving = { id, updatedAt: script.updatedAt }
+    const live = await withoutBin(db, user, [...files, saving])
+    if (files.length >= maxScripts + BIN_MAX || (live.includes(saving) && live.length > maxScripts)) {
+      return json({ error: 'full', message: `Cloud storage holds up to ${maxScripts} scripts. Delete one you no longer need to save new ones.` }, 507)
+    }
   }
-  if ((totals?.bytes ?? 0) - (existing?.size ?? 0) + data.byteLength > maxUserBytes) {
-    return json({ error: 'full', message: 'Your cloud storage is full. Delete a script you no longer need to make room.' }, 507)
+  if (files.reduce((n, f) => n + f.size, 0) - (existing?.size ?? 0) + data.byteLength > maxUserBytes) {
+    return json({ error: 'full', message: 'Your cloud storage is full. To make room, delete a file you no longer need and empty the recycle bin.' }, 507)
   }
 
   const title = String(script.titlePage?.title || 'Untitled').slice(0, 200)

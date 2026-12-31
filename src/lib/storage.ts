@@ -1,6 +1,6 @@
 import { defaultBoard, defaultNotes, type Script } from './types'
 import { blankDocument, normalizeDocSettings, withTitle } from './document'
-import { mergeLibraries, parseLibrary } from './libraryModel'
+import { isDeleted, mergeLibraries, parseLibrary } from './libraryModel'
 import { blankScript, sampleScript } from './sample'
 
 /**
@@ -103,12 +103,27 @@ export function newId() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
 }
 
+/** Every file in this browser, including ones in the recycle bin. */
 export function listScripts(): ScriptMeta[] {
   try {
     return (JSON.parse(localStorage.getItem(INDEX_KEY) ?? '[]') as ScriptMeta[]).sort((a, b) => b.updatedAt - a.updatedAt)
   } catch {
     return []
   }
+}
+
+const library = () => parseLibrary(localStorage.getItem(`${NS}:library`))
+
+/** The files that aren't deleted. */
+export function listFiles(): ScriptMeta[] {
+  const lib = library()
+  return listScripts().filter((m) => !isDeleted(lib, m))
+}
+
+/** True for a file that is in the recycle bin or on its way out of it, so it can't be opened. */
+export function isDeletedFile(id: string): boolean {
+  const m = listScripts().find((x) => x.id === id)
+  return !!m && isDeleted(library(), m)
 }
 
 function writeIndex(list: ScriptMeta[]) {
@@ -140,9 +155,17 @@ export function normalizeScript(s: Script): Script {
 
 /** Scripts deleted in this tab. A late autosave (e.g. when the editor closes) must not bring them back. */
 const deletedHere = new Set<string>()
+/** False once the file is restored, or was changed elsewhere after it was deleted. */
+const staysDeleted = (id: string) => deletedHere.has(id) && !listFiles().some((m) => m.id === id)
+
+/** For a file that went to the recycle bin: this tab stops saving it, and it isn't the current file any more. */
+export function letGo(id: string) {
+  deletedHere.add(id)
+  if (localStorage.getItem(CURRENT_KEY) === id) localStorage.removeItem(CURRENT_KEY)
+}
 
 export function saveScript(script: Script) {
-  if (deletedHere.has(script.id)) return
+  if (staysDeleted(script.id)) return
   storeScript(script)
   localStorage.setItem(CURRENT_KEY, script.id)
   if (!FREE_MODE) editIdSet(DIRTY_KEY, (s) => s.add(script.id))
@@ -150,7 +173,7 @@ export function saveScript(script: Script) {
 
 /** Save a script that isn't open (e.g. renamed from the scripts menu) without making it current. */
 export function saveOtherScript(script: Script) {
-  if (deletedHere.has(script.id)) return
+  if (staysDeleted(script.id)) return
   storeScript(script)
   if (!FREE_MODE) editIdSet(DIRTY_KEY, (s) => s.add(script.id))
 }
@@ -178,6 +201,7 @@ export function storeScript(script: Script) {
   writeIndex(list)
 }
 
+/** Remove a file for good, here and on the site. The recycle bin (bin.ts) comes before this. */
 export function deleteScript(id: string) {
   removeLocalScript(id)
   if (!FREE_MODE) {
@@ -188,10 +212,9 @@ export function deleteScript(id: string) {
 
 /** Remove a script from this browser only (also used when it was deleted on another computer). */
 export function removeLocalScript(id: string) {
-  deletedHere.add(id)
   localStorage.removeItem(scriptKey(id))
   writeIndex(listScripts().filter((m) => m.id !== id))
-  if (localStorage.getItem(CURRENT_KEY) === id) localStorage.removeItem(CURRENT_KEY)
+  letGo(id)
 }
 
 /* Cloud save bookkeeping (see cloud.ts): scripts changed or deleted here since the last sync. */
@@ -216,6 +239,7 @@ export const cloudQueue = {
   deleted: () => readIdSet(DELETED_KEY),
   clearDirty: (id: string) => editIdSet(DIRTY_KEY, (s) => s.delete(id)),
   markDirty: (id: string) => editIdSet(DIRTY_KEY, (s) => s.add(id)),
+  markDeleted: (id: string) => editIdSet(DELETED_KEY, (s) => s.add(id)),
   clearDeleted: (id: string) => editIdSet(DELETED_KEY, (s) => s.delete(id)),
   /** Per script: the cloud version this device last saw, and a fingerprint of what it sent. */
   synced(): Record<string, { at: number; sig: string }> {
@@ -246,9 +270,9 @@ export function createDocument(): Script {
   return s
 }
 
-/** What to open when the open file goes away: the latest file that isn't archived, or a blank script. */
+/** What to open when the open file goes away: the latest file that isn't archived or deleted, or a blank script. */
 export function nextFile(): Script {
-  for (const m of listScripts()) {
+  for (const m of listFiles()) {
     const s = m.archived ? null : loadScript(m.id)
     if (s) return s
   }
@@ -258,12 +282,12 @@ export function nextFile(): Script {
 /** The file that was open last, if it's still in use. */
 export function currentFile(): ScriptMeta | null {
   const id = localStorage.getItem(CURRENT_KEY)
-  return listScripts().find((m) => m.id === id && !m.archived) ?? null
+  return listFiles().find((m) => m.id === id && !m.archived) ?? null
 }
 
 export function loadInitialScript(): Script {
   const current = localStorage.getItem(CURRENT_KEY)
-  if (current) {
+  if (current && !isDeletedFile(current)) {
     const s = loadScript(current)
     if (s) return s
   }

@@ -1,6 +1,6 @@
 /**
  * How files are organized: projects, folders, which one each file is in, and which files are
- * marked as currently being worked on, and the order the person put them in.
+ * marked as currently being worked on, which were deleted, and the order the person put them in.
  *
  * Kept apart from the files themselves, so moving a file never touches (or conflicts with) its
  * text. Every entry carries the time it was last changed, and deleted projects and folders leave
@@ -30,6 +30,22 @@ export interface Order {
   ids: string[]
   at: number
 }
+/**
+ * Set when a file is deleted. Restoring leaves a mark without deletedAt, so other computers hear
+ * about it. The file itself is not touched until it leaves the recycle bin.
+ */
+export interface BinMark {
+  /** The version of the file that was deleted: one changed after this time is not in the bin (see inBin). */
+  deletedAt?: number
+  /** Deleted for good: every copy of that version goes. */
+  gone?: true
+  at: number
+}
+export const BIN_DAYS = 14
+/** Past this many files, the ones deleted longest ago go first. */
+export const BIN_MAX = 100
+const DAY = 86_400_000
+
 /** What an order is for: the main list, "Currently working on", or the id of a project (for the folders in it). */
 export const TOP = 'top'
 export const WORKING = 'working'
@@ -40,9 +56,11 @@ export interface Library {
   /** By file id. */
   working: Record<string, WorkingMark>
   orders: Record<string, Order>
+  /** The recycle bin, by file id. */
+  bin: Record<string, BinMark>
 }
 
-export const emptyLibrary = (): Library => ({ containers: {}, places: {}, working: {}, orders: {} })
+export const emptyLibrary = (): Library => ({ containers: {}, places: {}, working: {}, orders: {}, bin: {} })
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -58,6 +76,8 @@ export function parseLibrary(raw: string | null | undefined): Library {
     for (const [id, w] of Object.entries(isObject(data.working) ? data.working : {})) if (isObject(w) && typeof w.at === 'number') out.working[id] = { on: w.on === true, at: w.at }
     for (const [group, o] of Object.entries(isObject(data.orders) ? data.orders : {}))
       if (isObject(o) && typeof o.at === 'number' && Array.isArray(o.ids)) out.orders[group] = { ids: o.ids.filter((id) => typeof id === 'string'), at: o.at }
+    for (const [id, b] of Object.entries(isObject(data.bin) ? data.bin : {}))
+      if (isObject(b) && typeof b.at === 'number') out.bin[id] = { ...(typeof b.deletedAt === 'number' && { deletedAt: b.deletedAt, ...(b.gone === true && { gone: true as const }) }), at: b.at }
   } catch {
     /* nothing stored yet */
   }
@@ -82,7 +102,35 @@ export const mergeLibraries = (a: Library, b: Library): Library => ({
   places: mergeEntries(a.places, b.places),
   working: mergeEntries(a.working, b.working),
   orders: mergeEntries(a.orders, b.orders),
+  bin: mergeEntries(a.bin, b.bin),
 })
+
+type FileVersion = { id: string; updatedAt: number }
+
+/**
+ * Deleted, whether or not it can still be restored. Someone who kept writing in the file on another
+ * computer or in another tab after it was deleted still needs it, so that newer version is not deleted.
+ */
+export function isDeleted(lib: Library, f: FileVersion): boolean {
+  const deletedAt = lib.bin[f.id]?.deletedAt
+  return deletedAt !== undefined && f.updatedAt <= deletedAt
+}
+export const isGone = (lib: Library, f: FileVersion) => isDeleted(lib, f) && !!lib.bin[f.id].gone
+export const inBin = (lib: Library, f: FileVersion) => isDeleted(lib, f) && !lib.bin[f.id].gone
+
+export const leavesBinAt = (deletedAt: number) => deletedAt + BIN_DAYS * DAY
+export const daysLeft = (deletedAt: number, now = Date.now()) => Math.min(BIN_DAYS, Math.max(0, Math.ceil((leavesBinAt(deletedAt) - now) / DAY)))
+
+/** The files in the recycle bin, last deleted first. */
+export const binOf = <T extends FileVersion>(lib: Library, files: T[]): (T & { deletedAt: number })[] =>
+  files
+    .filter((f) => inBin(lib, f))
+    .map((f) => ({ ...f, deletedAt: lib.bin[f.id].deletedAt! }))
+    // On a tie, every computer has to pick the same order.
+    .sort((a, b) => b.deletedAt - a.deletedAt || (a.id < b.id ? -1 : 1))
+
+/** The files whose time in the recycle bin is over, or that no longer fit in it. */
+export const binOverdue = (lib: Library, files: FileVersion[], now = Date.now()) => binOf(lib, files).filter((f, i) => i >= BIN_MAX || leavesBinAt(f.deletedAt) <= now)
 
 export const isWorkingOn = (lib: Library, fileId: string) => !!lib.working[fileId]?.on
 

@@ -6,7 +6,7 @@ import { IMPORT_ACCEPT, importFile } from '../lib/importFile'
 import { placeNewFile } from '../lib/library'
 import { go } from '../lib/route'
 import { withTitle } from '../lib/document'
-import { createDocument, createScript, currentFile, loadPrefs, loadScript, ME, saveOtherScript, savePrefs, saveScript, listScripts, type Theme } from '../lib/storage'
+import { createDocument, createScript, currentFile, loadPrefs, loadScript, ME, saveOtherScript, savePrefs, saveScript, listFiles, type Theme } from '../lib/storage'
 import type { Script } from '../lib/types'
 import { AccountButton, AccountModal, accountReopening } from './AccountModal'
 import { ThemeMenu } from './AppMenus'
@@ -46,7 +46,7 @@ export default function HomePage({ inside, onOpen }: { inside?: string; onOpen: 
       setMessage(failed)
     }
   }
-  const STORAGE_FULL = "This browser's storage is full. Delete a file you no longer need, then try again."
+  const STORAGE_FULL = "This browser's storage is full. Delete a file you no longer need and empty the recycle bin, then try again."
 
   const files: FilesProps = {
     currentId: '',
@@ -82,7 +82,7 @@ export default function HomePage({ inside, onOpen }: { inside?: string; onOpen: 
             <PenLine size={14} className="flex-none" /> <span className="max-w-56 truncate">Continue {latest.title}</span>
           </button>
         )}
-        {!listScripts().length && (
+        {!listFiles().length && (
           <button className="ui-btn border border-[var(--border)]" onClick={() => void openNew(undefined, () => createScript('sample'), STORAGE_FULL)}>
             <PenLine size={14} /> Try the sample script
           </button>

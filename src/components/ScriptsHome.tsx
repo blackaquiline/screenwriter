@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, History, LayoutGrid, List, PenLine, Pencil, Pin, PinOff, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
+import { binFiles, deleteForGood, listBin, restoreFiles } from '../lib/bin'
+import { binChanged, CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 import { buildScriptFile, buildZip, defaultExportOptions, jsonToBlocks, type DocumentFormat, type ScriptFormat } from '../lib/exportFiles'
 import { blockText, paginate } from '../lib/layout'
 import { createContainer, moveFolder, moveInOrder, placeCopy, placeFiles, readLibrary, renameContainer, setContainerDeleted, setOrder, setWorkingOn, useLibrary } from '../lib/library'
-import { childrenOf, getContainer, hasOrder, isWorkingOn, pathOf, placeOf, TOP, WORKING, workingIds, type Container, type ContainerRow } from '../lib/libraryModel'
+import { BIN_DAYS, BIN_MAX, childrenOf, getContainer, hasOrder, isWorkingOn, pathOf, placeOf, TOP, WORKING, workingIds, type Container, type ContainerRow } from '../lib/libraryModel'
 import { pdfErrorMessage } from '../lib/pdfLoader'
-import { FREE_MODE, NS, cloudQueue, currentFile, deleteScript, duplicateOf, lastExported, listScripts, loadScript, markExported, saveOtherScript, setArchived } from '../lib/storage'
+import { FREE_MODE, NS, cloudQueue, currentFile, duplicateOf, lastExported, listFiles, loadScript, markExported, saveOtherScript, setArchived } from '../lib/storage'
 import type { Script } from '../lib/types'
 import { countWords, documentText } from '../lib/document'
 import { safeName } from '../lib/download'
@@ -14,6 +15,7 @@ import { DocumentExport } from './DocumentExport'
 import { CardMenu, ContainerCard, ContainerIcon, ContainerMenu, ContainerTile, MenuItem, MoveModal, NameModal, NewContainerCard, PagePreview, startFileDrag, useFileDrop, type PreviewLine } from './FileCards'
 import { KindIcon } from './FilesMenu'
 import { Modal, Popover, Toggle } from './Popover'
+import { RecycleBin, type BinRow } from './RecycleBin'
 import { ResetOrder, useReorder } from './Reorder'
 import { WorkingCard, workingTag } from './WorkingOn'
 
@@ -101,7 +103,7 @@ export interface FilesProps {
 
 /**
  * The file list: every script and document this person has, with its length and when it was last
- * changed, plus export, archive and delete, one at a time or for several selected files. Scripts live in this browser; for signed-in people they are
+ * changed, plus export, archive, delete and the recycle bin, one at a time or for several selected files. Scripts live in this browser; for signed-in people they are
  * also saved to the site (and scripts saved from other computers are pulled in when the app opens),
  * so this list covers both. Files can be grouped in projects and folders (lib/library.ts).
  * Shown on the Home page (HomePage.tsx) and on the Files tab of the Account window (AccountModal.tsx).
@@ -163,6 +165,9 @@ export function ScriptsHome({
   const [exportingMany, setExportingMany] = useState<Script[] | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Row[] | null>(null)
   const [archiveView, setArchiveView] = useState(false)
+  const [binView, setBinView] = useState(false)
+  /** Files about to be deleted without a way back. "full" when they couldn't go to the recycle bin. */
+  const [confirmGone, setConfirmGone] = useState<{ files: { id: string; title: string }[]; full?: boolean } | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   /** Last row ticked, so shift-click can tick everything between. */
   const anchor = useRef<string | null>(null)
@@ -170,19 +175,39 @@ export function ScriptsHome({
   const [notice, setNotice] = useState<{ text: string; undo?: () => void } | null>(null)
 
   useEffect(() => onCloudStatus(setCloud), [])
+  // Going to a project or folder, also with Back, leaves the recycle bin.
+  const [binAt, setBinAt] = useState(wanted)
+  if (binAt !== wanted) {
+    setBinAt(wanted)
+    setBinView(false)
+  }
 
   const load = (id: string) => (id === currentId ? getCurrent() : loadScript(id))
 
   const rows = useMemo(() => {
-    void tick // re-read after an export or delete, and after each cloud sync
+    void tick // re-read after an export, delete or restore, and after each cloud sync
     const out: Row[] = []
-    for (const m of listScripts()) {
+    for (const m of listFiles()) {
       const s = load(m.id)
       if (s) out.push(details(s))
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, currentId, cloud.lastSync])
+  }, [tick, currentId, cloud.lastSync, library.bin])
+
+  const bin = useMemo(() => {
+    void tick
+    return listBin()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick, cloud.lastSync, library.bin])
+  const binRows = useMemo(
+    () =>
+      (binView ? bin : []).flatMap((m): BinRow[] => {
+        const s = loadScript(m.id)
+        return s ? [{ ...details(s), deletedAt: m.deletedAt, place: pathOf(library, placeOf(library, m.id)) }] : []
+      }),
+    [bin, binView, library],
+  )
 
   const places = useMemo(() => new Map(rows.map((r) => [r.id, placeOf(library, r.id)])), [rows, library])
   const q = query.trim().toLowerCase()
@@ -242,8 +267,8 @@ export function ScriptsHome({
     else setOwnInside(id)
   }
 
-  const modalOpen = !!(exporting || exportingMany || confirmDelete || naming || moving || deletingContainer)
-  const hasPicked = picked.length > 0
+  const modalOpen = !!(exporting || exportingMany || confirmDelete || confirmGone || naming || moving || deletingContainer)
+  const hasPicked = binView ? binRows.some((r) => selected.has(r.id)) : picked.length > 0
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // An open menu closes itself first.
@@ -275,7 +300,7 @@ export function ScriptsHome({
     setSelected(next)
   }
 
-  const storageFull = "This browser's storage is full, so not every file could be changed. Delete a file you no longer need, then try again."
+  const storageFull = "This browser's storage is full, so not every file could be changed. Delete a file you no longer need and empty the recycle bin, then try again."
 
   /** Changes to projects and folders: say what happened, offer to undo it, and send it to the site. */
   const organize = (change: () => void, text?: string, undo?: () => void, sendSoon = false) => {
@@ -337,6 +362,7 @@ export function ScriptsHome({
           setView((v) => (v === 'files' ? 'all' : v))
           setQuery('')
           setArchiveView(false)
+          setBinView(false)
           if (at && !parent) goTo(undefined)
         }),
     })
@@ -441,14 +467,58 @@ export function ScriptsHome({
 
   const remove = (list: Row[]) => {
     const ids = list.map((r) => r.id)
-    ids.forEach(deleteScript)
     setConfirmDelete(null)
+    try {
+      binFiles(ids, ids.includes(currentId) ? getCurrent() : undefined)
+    } catch (e) {
+      console.error('Moving to the recycle bin failed', e)
+      setConfirmGone({ files: list, full: true })
+      return
+    }
+    setNotice({ text: `Moved ${nameList(list)} to the recycle bin`, undo: () => restore(list) })
+    afterDelete(ids)
+  }
+  const nameList = (list: { title: string }[]) => (list.length === 1 ? `"${list[0].title}"` : `${list.length} files`)
+  const afterDelete = (ids: string[]) => {
     clearSelection()
-    setNotice(null)
     setTick((n) => n + 1)
     // Once is enough: this opens another file if the open one was among them.
     onDeleted(ids.includes(currentId) ? currentId : ids[0])
-    if (CLOUD_ENABLED) void flush()
+    binChanged()
+  }
+
+  const restore = (list: { id: string; title: string; archivedAt?: number }[]) => {
+    clearSelection()
+    // Some may be gone by now, such as the oldest ones when the bin was over its limit.
+    const inBinNow = new Set(listBin().map((m) => m.id))
+    const back = list.filter((r) => inBinNow.has(r.id))
+    try {
+      restoreFiles(back.map((r) => r.id))
+    } catch (e) {
+      console.error('Restoring failed', e)
+      setNotice({ text: storageFull })
+      return
+    }
+    const lib = readLibrary()
+    const place = back.length === 1 ? pathOf(lib, placeOf(lib, back[0].id)) : ''
+    const where = back.length && back.every((r) => r.archivedAt) ? 'the Archive' : place || 'your files'
+    setNotice({ text: back.length ? `Restored ${nameList(back)} to ${where}` : 'Nothing to restore: already restored or deleted for good.' })
+    setTick((n) => n + 1)
+    onDeleted('') // the page around this list has one more file now
+    binChanged()
+  }
+
+  const removeForGood = (list: { id: string; title: string }[]) => {
+    const ids = list.map((r) => r.id)
+    setConfirmGone(null)
+    try {
+      deleteForGood(ids)
+    } catch (e) {
+      // The files are gone and the site will hear of it, but the mark for other computers didn't fit.
+      console.error('Marking deleted files failed', e)
+    }
+    setNotice({ text: `Deleted ${nameList(list)} for good` })
+    afterDelete(ids)
   }
   /** The free version keeps the open file, so nobody deletes work that exists nowhere else by accident. */
   const deletable = (list: Row[]) => list.filter((r) => !(FREE_MODE && r.id === currentId))
@@ -581,9 +651,26 @@ export function ScriptsHome({
   }
   const setArchive = (on: boolean) => {
     setArchiveView(on)
+    setBinView(false)
     clearSelection()
     setNotice(null)
   }
+  const setBin = (on: boolean) => {
+    setBinView(on)
+    setArchiveView(false)
+    clearSelection()
+    setNotice(null)
+  }
+  const noticeLine = notice && (
+    <span role="status" className="flex items-center gap-2 text-[13px]">
+      {notice.text}
+      {notice.undo && (
+        <button className="font-semibold text-[var(--accent)] hover:underline" onClick={notice.undo}>
+          Undo
+        </button>
+      )}
+    </span>
+  )
   const heading = (text: string, reset?: ReactNode) => (
     <div className="mb-2 flex items-center gap-3">
       <h2 className="text-[12px] font-semibold text-[var(--muted)]">{text}</h2>
@@ -592,7 +679,7 @@ export function ScriptsHome({
   )
 
   return (
-    <div ref={root} className={`flex h-full flex-col text-[var(--text)] ${archiveView ? 'archive-view' : ''} bg-[var(--app)]`}>
+    <div ref={root} className={`flex h-full flex-col text-[var(--text)] ${binView ? 'bin-view' : archiveView ? 'archive-view' : ''} bg-[var(--app)]`}>
       {archiveView && (
         // Outside the scrolling part, so it stays in sight.
         <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 bg-[var(--archive)] px-4 py-2.5 text-[var(--archive-text)] sm:px-6">
@@ -606,8 +693,26 @@ export function ScriptsHome({
           </button>
         </div>
       )}
+      {binView && (
+        <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 bg-[var(--bin)] px-4 py-2.5 text-[var(--bin-text)] sm:px-6">
+          <Trash2 size={20} className="flex-none" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[15px] leading-tight font-bold">Recycle bin</h1>
+            <p className="hidden text-[12px] opacity-85 sm:block">
+              Deleted files stay here for {BIN_DAYS} days, then they are deleted for good{CLOUD_ENABLED ? ' on all your computers' : ''}. The bin holds up to {BIN_MAX} files.
+            </p>
+          </div>
+          <button className="ui-btn flex-none border border-current/40 !text-inherit hover:!bg-black/10" onClick={() => setBin(false)}>
+            <ArrowLeft size={14} /> Back to your files
+          </button>
+        </div>
+      )}
       <div className="thin-scroll @container flex-1 overflow-auto p-4 sm:p-6">
         <div className="mx-auto max-w-6xl">
+          {binView ? (
+            <RecycleBin files={binRows} selected={selected} onSelect={setSelected} onRestore={restore} onDelete={(files) => setConfirmGone({ files })} notice={noticeLine} />
+          ) : (
+          <>
           {here && titled && (
             <header className="mb-5">
               <nav className="flex min-w-0 flex-wrap items-center gap-1 text-[13px]" aria-label="Breadcrumbs">
@@ -683,6 +788,9 @@ export function ScriptsHome({
               onClick={() => setArchive(!archiveView)}
             >
               <Archive size={14} /> Archived {archivedCount > 0 && <span className="tabular-nums opacity-70">{archivedCount}</span>}
+            </button>
+            <button title="Files you deleted in the last two weeks" className="ui-btn border border-[var(--border)]" onClick={() => setBin(true)}>
+              <Trash2 size={14} /> Recycle bin {bin.length > 0 && <span className="tabular-nums opacity-70">{bin.length}</span>}
             </button>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               {showFiles && layout === 'grid' && (
@@ -781,15 +889,8 @@ export function ScriptsHome({
                   Clear
                 </button>
               </div>
-            ) : notice ? (
-              <span role="status" className="flex items-center gap-2 text-[13px]">
-                {notice.text}
-                {notice.undo && (
-                  <button className="font-semibold text-[var(--accent)] hover:underline" onClick={notice.undo}>
-                    Undo
-                  </button>
-                )}
-              </span>
+            ) : noticeLine ? (
+              noticeLine
             ) : (
               <span className="text-[var(--muted)]">
                 {archiveView
@@ -1042,6 +1143,8 @@ export function ScriptsHome({
             </table>
           </div>
           )}
+          </>
+          )}
         </div>
       </div>
 
@@ -1140,7 +1243,7 @@ export function ScriptsHome({
           {confirmDelete.length > 1 ? (
             <>
               <p className="text-[13.5px] leading-relaxed">
-                These files will be deleted{CLOUD_ENABLED ? ' from this browser and from your cloud saves on every computer.' : ' from this browser.'}
+                These files will move to the recycle bin{CLOUD_ENABLED ? ' on all your computers' : ''}.
               </p>
               <ul className="thin-scroll mt-2 max-h-48 list-disc overflow-y-auto pl-5 text-[13px] leading-relaxed">
                 {confirmDelete.map((r) => (
@@ -1152,22 +1255,44 @@ export function ScriptsHome({
             </>
           ) : (
             <p className="text-[13.5px] leading-relaxed">
-              <strong>{confirmDelete[0].title}</strong> ({confirmDelete[0].pages} {confirmDelete[0].pages === 1 ? 'page' : 'pages'}, last changed {when(confirmDelete[0].updatedAt)}) will be deleted
-              {CLOUD_ENABLED ? ' from this browser and from your cloud saves on every computer.' : ' from this browser.'}
+              <strong>{confirmDelete[0].title}</strong> ({confirmDelete[0].pages} {confirmDelete[0].pages === 1 ? 'page' : 'pages'}, last changed {when(confirmDelete[0].updatedAt)}) will move to the recycle bin{CLOUD_ENABLED ? ' on all your computers' : ''}.
             </p>
           )}
           {FREE_MODE && picked.length > 1 && picked.some((r) => r.id === currentId) && !confirmDelete.some((r) => r.id === currentId) && (
             <p className="mt-2 text-[12.5px]">The file you have open is kept. Open another file first to delete it.</p>
           )}
           <p className="mt-2 text-[12.5px] text-[var(--muted)]">
-            This can't be undone. {archiveView ? 'Export a copy first' : 'Archive instead'} if you might want {confirmDelete.length > 1 ? 'them' : 'it'} later.
+            You can restore {confirmDelete.length > 1 ? 'them' : 'it'} for {BIN_DAYS} days. After that, {confirmDelete.length > 1 ? "they're" : "it's"} deleted for good.
+            {!archiveView && ` To keep ${confirmDelete.length > 1 ? 'them' : 'it'} longer, use Archive instead.`}
           </p>
+          {bin.length + confirmDelete.length > BIN_MAX && (
+            <p className="mt-2 text-[12.5px]">
+              The bin holds up to {BIN_MAX} files, so {bin.length + confirmDelete.length - BIN_MAX === 1 ? 'the oldest one' : `the ${bin.length + confirmDelete.length - BIN_MAX} oldest ones`} will be deleted for good now to make room.
+            </p>
+          )}
           <div className="mt-5 flex justify-end gap-2">
             <button className="ui-btn" onClick={() => setConfirmDelete(null)} autoFocus>
               Cancel
             </button>
             <button className="ui-btn !bg-[#e5484d] !text-white" onClick={() => remove(confirmDelete)}>
               <Trash2 size={13} /> Delete{confirmDelete.length > 1 ? ` ${confirmDelete.length} files` : ''}
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {confirmGone && (
+        <Modal title={confirmGone.files.length > 1 ? `Delete ${confirmGone.files.length} files for good?` : `Delete "${confirmGone.files[0].title}" for good?`} onClose={() => setConfirmGone(null)} width={420}>
+          {confirmGone.full && <p className="mb-2 text-[13.5px] leading-relaxed">This browser's storage is full, so there is no room to use the recycle bin.</p>}
+          <p className="text-[13.5px] leading-relaxed">
+            This removes {confirmGone.files.length > 1 ? 'them' : 'it'} and any draft snapshots from this browser{CLOUD_ENABLED ? ', and from the site and your other computers' : ''}. <strong>This can't be undone.</strong>
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button className="ui-btn" onClick={() => setConfirmGone(null)} autoFocus>
+              Cancel
+            </button>
+            <button className="ui-btn !bg-[#e5484d] !text-white" onClick={() => removeForGood(confirmGone.files)}>
+              <Trash2 size={13} /> Delete for good
             </button>
           </div>
         </Modal>

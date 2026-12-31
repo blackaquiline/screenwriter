@@ -44,6 +44,9 @@
   --paper-shadow: 0 1px 3px rgba(16, 24, 40, 0.08), 0 8px 24px rgba(16, 24, 40, 0.06);
   --accent: #3e63dd;
   --accent-soft: #e8edff;
+  --bin: #9b2c3b;
+  --bin-text: #ffffff;
+  --bin-app: #f7e9ea;
   --archive: #8a5a00;
   --archive-text: #ffffff;
   --archive-app: #f5ecd9;
@@ -64,6 +67,9 @@
   --paper-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.35);
   --accent: #7c98ff;
   --accent-soft: #252c45;
+  --bin: #e88f9a;
+  --bin-text: #2a0f13;
+  --bin-app: #241518;
   --archive: #e0ae4f;
   --archive-text: #241a06;
   --archive-app: #231d12;
@@ -84,6 +90,9 @@
   --paper-shadow: 0 1px 3px rgba(80, 60, 30, 0.12), 0 8px 24px rgba(80, 60, 30, 0.1);
   --accent: #a0612b;
   --accent-soft: #f0e0c8;
+  --bin: #8c3630;
+  --bin-text: #fbf5e8;
+  --bin-app: #ecd3c0;
   --archive: #5d4a2f;
   --archive-text: #fbf5e8;
   --archive-app: #dccda9;
@@ -92,7 +101,11 @@
   color-scheme: light;
 }
 
-/* The Archive gets its own background, so it never looks like the normal file list. */
+/* The Archive and the recycle bin get their own backgrounds, so they never look like the normal file list. */
+.bin-view {
+  --app: var(--bin-app);
+  --hover: color-mix(in srgb, var(--bin) 12%, var(--panel));
+}
 .archive-view {
   --app: var(--archive-app);
   --hover: color-mix(in srgb, var(--archive) 14%, var(--panel));

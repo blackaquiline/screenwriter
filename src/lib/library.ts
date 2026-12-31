@@ -45,7 +45,7 @@ export function mergeFromSite(raw: string | null, rev: number) {
 }
 
 /** Throws if the browser's storage is full. */
-function edit(fn: (lib: Library) => void) {
+export function editLibrary(fn: (lib: Library) => void) {
   const lib = readLibrary()
   fn(lib)
   localStorage.setItem(KEY, JSON.stringify(lib))
@@ -54,18 +54,18 @@ function edit(fn: (lib: Library) => void) {
 }
 
 /** Later than the entry it replaces, even if another computer's clock is ahead. */
-const after = (at = 0) => Math.max(Date.now(), at + 1)
+export const after = (at = 0) => Math.max(Date.now(), at + 1)
 const cleanName = (name: string) => name.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME)
 
 export function createContainer(kind: Container['kind'], name: string, parent?: string): string {
   const id = newId()
   const now = Date.now()
-  edit((lib) => (lib.containers[id] = { kind, name: cleanName(name) || `Untitled ${kind}`, ...(parent && { parent }), createdAt: now, at: now }))
+  editLibrary((lib) => (lib.containers[id] = { kind, name: cleanName(name) || `Untitled ${kind}`, ...(parent && { parent }), createdAt: now, at: now }))
   return id
 }
 
 function editContainer(id: string, change: (c: Container) => Container) {
-  edit((lib) => {
+  editLibrary((lib) => {
     const c = lib.containers[id]
     if (c) lib.containers[id] = { ...change(c), at: after(c.at) }
   })
@@ -78,20 +78,20 @@ export const moveFolder = (id: string, parent: string | undefined) => editContai
 /** Put each file in a project or folder, or in neither. */
 export function placeFiles(moves: { id: string; in?: string }[]) {
   if (moves.length)
-    edit((lib) => {
+    editLibrary((lib) => {
       for (const m of moves) lib.places[m.id] = { ...(m.in && { in: m.in }), at: after(lib.places[m.id]?.at) }
     })
 }
 
 /** Mark files as currently being worked on, or take the mark off. */
 export const setWorkingOn = (ids: string[], on: boolean) =>
-  edit((lib) => {
+  editLibrary((lib) => {
     for (const id of ids) lib.working[id] = { on, at: after(lib.working[id]?.at) }
   })
 
 /** An empty order goes back to the usual one. */
 export const setOrder = (group: string, ids: string[]) =>
-  edit((lib) => {
+  editLibrary((lib) => {
     lib.orders[group] = { ids, at: after(lib.orders[group]?.at) }
   })
 
