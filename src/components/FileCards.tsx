@@ -111,18 +111,24 @@ export function ContainerMenu({ c, align, onRename, onMove, onDelete }: { c: Con
 /** Each project keeps the same color everywhere without anyone having to pick one. */
 const colorOf = (id: string) => TEXT_COLORS[[...id].reduce((n, ch) => n + ch.charCodeAt(0), 0) % TEXT_COLORS.length].value
 
+export function ContainerTile({ id, kind, large = false }: { id: string; kind: Kind; large?: boolean }) {
+  const color = kind === 'project' ? colorOf(id) : 'var(--muted)'
+  return (
+    <span className={`flex flex-none items-center justify-center rounded-lg ${large ? 'h-11 w-11' : 'h-9 w-9'}`} style={{ color, background: `color-mix(in srgb, ${color} 15%, transparent)` }}>
+      <ContainerIcon kind={kind} size={large ? 24 : 18} />
+    </span>
+  )
+}
+
 export function ContainerCard({ c, detail, onOpen, onDropFiles, ...actions }: { c: ContainerRow; detail: string; onOpen: () => void; onDropFiles: (ids: string[]) => void } & ContainerActions) {
   const { over, handlers } = useFileDrop(onDropFiles)
-  const color = c.kind === 'project' ? colorOf(c.id) : 'var(--muted)'
   return (
     <div
       {...handlers}
       className={`relative flex items-center gap-1 rounded-xl border bg-[var(--panel)] pr-1.5 hover:bg-[var(--hover)] ${over ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border)]'}`}
     >
       <button className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left" title={`Open ${c.name}`} onClick={onOpen}>
-        <span className="flex h-9 w-9 flex-none items-center justify-center rounded-lg" style={{ color, background: `color-mix(in srgb, ${color} 15%, transparent)` }}>
-          <ContainerIcon kind={c.kind} size={18} />
-        </span>
+        <ContainerTile id={c.id} kind={c.kind} />
         <span className="min-w-0">
           <span className="block truncate text-[13.5px] font-semibold">{c.name}</span>
           <span className="block truncate text-[11.5px] text-[var(--muted)]">{detail}</span>
