@@ -12,6 +12,8 @@ export interface AccountView {
   kvMissing?: boolean
   /** Unused backup codes. Not set where sign-in has no codes (previews). */
   backupsLeft?: number
+  /** How many browsers skip the code. */
+  trusted?: number
 }
 
 export function accountPage(v: AccountView): string {
@@ -33,8 +35,11 @@ ${notice('authenticator')}
   <input id="ac" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="12" required>
   <button name="action" value="move">Set up a new phone</button>
   <button name="action" value="backup" class="ghost">Get new backup codes</button>
-  <p class="hint">New backup codes replace the old ones.</p>
-</form></section>`
+  <p class="hint">New backup codes replace the old ones. A new phone also stops trusting your devices.</p>
+</form>
+<h2 style="margin-top:22px">Trusted devices</h2>
+<p class="muted">${v.trusted ? `<b>${v.trusted}</b> device${v.trusted === 1 ? ' signs' : 's sign'} in with only your password. This ends after 90 days, or when your password changes.` : 'None. To skip the code on your own computer, tick "Trust this device" when you enter a code.'}</p>
+${v.trusted ? '<form method="post"><input type="hidden" name="action" value="forget"><button class="ghost" style="margin:0">Stop trusting all devices</button></form>' : ''}</section>`
 
   const body = v.admin
     ? `<section class="card"><h2>Your sign-in</h2>

@@ -37,6 +37,7 @@ Signing in takes the password and a 6-digit code from an authenticator app (stan
 
 - Setup shows ten backup codes, once. Each works one time in place of the app.
 - At `/account`, people can switch to a new phone or get new backup codes (password and a code needed).
+- "Trust this device" on the code page skips the code (never the password) in that browser for 90 days. It ends early when the password or authenticator changes, with "Stop trusting all devices" at `/account`, or for that browser with Sign out and remove my files.
 - Someone who lost both: the admin resets their authenticator at `/admin`.
 - Admin who lost both: change `AUTH_PASSWORD` in Cloudflare and redeploy. The admin authenticator only counts with the password it was set up with, so the next sign-in sets up a new one. This also happens after any routine change of that password.
 

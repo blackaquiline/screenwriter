@@ -27,8 +27,8 @@ import { deleteUserDictionary, handleDictionary, renameUserDictionary } from './
 import { handleThesaurus } from './thesaurus'
 import { handleWordHippo } from './wordhippo'
 import {
-  ADMIN_KEY, authenticatorUsers, backupCodesLeft, checkCode, checkNewCode, codesOn, copyAuthenticator, endStep, getStep, hasAuthenticator, newBackupCodes, passwordTry,
-  PENDING_SECONDS, removeAuthenticator, safeEqual, saveAuthenticator, sign, startStep, stepTry, waitText, type Owner, type SecurityEnv, type Step,
+  ADMIN_KEY, authenticatorUsers, backupCodesLeft, checkCode, checkNewCode, codesOn, copyAuthenticator, endStep, forgetDevices, getStep, hasAuthenticator, isTrusted, newBackupCodes, passwordTry,
+  PENDING_SECONDS, removeAuthenticator, safeEqual, saveAuthenticator, sign, startStep, stepTry, TRUST_DAYS, trustDevice, trustedDevices, waitText, type Owner, type SecurityEnv, type Step,
 } from './security'
 import { qrSvg } from './qr'
 import { USERNAME_RE, checkPassword, deleteUser, getUser, listUsers, nameUnavailable, renameUser, setPassword, signOutUser, suggestPassword, type KV, type UserRecord } from './users'
@@ -57,6 +57,8 @@ const SESSION_DAYS = 30
 const ADMIN_VER = 'admin-'
 /** Holds the check between a correct password and the code. */
 const PENDING_COOKIE = 'sw_pending'
+/** Marks a browser someone chose to trust. Stays after signing out. */
+const DEVICE_COOKIE = 'sw_device'
 
 /** The admin's session marker. It changes with the admin username or password, which signs the admin out. */
 const adminVer = async (env: Env) => ADMIN_VER + (await sign(env, 'admin', `${env.AUTH_USER}\u0000${env.AUTH_PASSWORD}`))
@@ -108,6 +110,8 @@ function signInHeaders(sessionValue: string, s: Pick<Session, 'name' | 'admin'>,
 
 const pendingCookie = (token: string, seconds = PENDING_SECONDS) => `${PENDING_COOKIE}=${token}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`
 
+const deviceCookie = (token: string) => `${DEVICE_COOKIE}=${token}; Path=/; Max-Age=${TRUST_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`
+
 /** True for forms posted from another site. */
 const fromElsewhere = (request: Request) => {
   const origin = request.headers.get('origin')
@@ -139,6 +143,7 @@ input{width:100%;font:16px/1.3 inherit;padding:10px 12px;border-radius:9px;borde
 button{width:100%;margin-top:22px;height:44px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:600 15px inherit;cursor:pointer}
 .alt{display:block;text-align:center;margin-top:14px;font-size:13px;color:var(--muted);text-decoration:none}.alt:hover{color:var(--accent)}button.alt{width:100%;height:auto;margin-top:14px;padding:0;background:none;font-weight:400;font-size:13px;color:var(--muted)}
 #code{font:600 24px/1.2 "Courier Prime","Courier New",monospace;letter-spacing:.3em;text-align:center}.qr{display:block;width:200px;height:200px;margin:0 auto 14px;background:#fff;border-radius:10px;padding:10px}.qr svg{display:block;width:100%;height:100%}
+.check{display:flex;gap:9px;align-items:flex-start;margin:16px 0 0;font-size:14px;font-weight:500;color:var(--ink);cursor:pointer}.check input{width:16px;height:16px;margin:3px 0 0;flex:none;accent-color:var(--accent)}.check small{display:block;font-size:12px;font-weight:400;color:var(--muted)}
 .steps{margin:0 0 16px;padding-left:18px;font-size:13px;color:var(--muted)}.steps li{margin:4px 0}.key{font:14px/1.6 "Courier Prime","Courier New",monospace;color:var(--ink);overflow-wrap:anywhere;user-select:all}
 details{font-size:13px;color:var(--muted);margin-bottom:6px}summary{cursor:pointer}.codes{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;margin:0;padding:14px 18px;border:1px solid var(--line);border-radius:9px;list-style:none;font:16px/1.4 "Courier Prime","Courier New",monospace;text-align:center}
 a.go{display:grid;place-items:center;width:100%;margin-top:14px;height:44px;border-radius:9px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none}button.plain{background:none;border:1px solid var(--line);color:var(--ink);margin-top:14px}
@@ -165,6 +170,8 @@ ${errorBox(error)}
   )
 }
 
+const TRUST_BOX = `<label class="check"><input type="checkbox" name="trust" value="1"> <span>Trust this device for ${TRUST_DAYS} days<small>You'll only need your password here. Don't use this on a shared computer.</small></span></label>`
+
 /** Step two of signing in: a code, or first adding an authenticator. */
 function stepPage(c: Step, name: string, error = ''): string {
   const back = c.purpose === 'move' ? '<a class="alt" href="/account">← Back to account settings</a>' : '<a class="alt" href="/login">← Sign in as someone else</a>'
@@ -175,6 +182,7 @@ function stepPage(c: Step, name: string, error = ''): string {
 <h1>Enter your code</h1><p>Open your authenticator app and enter the 6-digit code for <b>WP Screenwriter</b>.</p>
 ${errorBox(error)}
 <label for="code">Code</label><input id="code" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="12" autofocus required>
+${TRUST_BOX}
 <button type="submit">Continue</button>
 <div class="note">Lost your phone? Enter one of your backup codes instead. No backup codes either? ${name === '' ? 'Change <code>AUTH_PASSWORD</code> in Cloudflare and redeploy, then set up a new app here.' : 'Ask the admin to reset your authenticator.'}</div>
 ${back}</form>`,
@@ -190,6 +198,7 @@ ${back}</form>`,
 <details><summary>Can't scan it?</summary><p style="margin:8px 0 0">On this phone, <a href="${esc(uri)}">open it in your app</a>. Or type this key into the app:<br><span class="key">${c.secret!.replace(/(.{4})(?=.)/g, '$1 ')}</span></p></details>
 ${errorBox(error)}
 <label for="code">Code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" title="The 6 digits from the app" required>
+${c.purpose === 'move' ? '' : TRUST_BOX}
 <button type="submit">Continue</button>${back}</form>`,
   )
 }
@@ -253,7 +262,12 @@ async function handle(request: Request, env: Env, url: URL): Promise<Response> {
       if (fromElsewhere(request)) return html('Forbidden', 403)
       const s = await getSession(env, request.headers.get('cookie'))
       const form = await request.formData()
-      if (s && form.get('remove') === '1') return new Response(removeFilesPage(s), { headers: h })
+      if (s && form.get('remove') === '1') {
+        // For shared computers, so this one stops being trusted too.
+        const device = readCookie(request.headers.get('cookie'), DEVICE_COOKIE)
+        if (device && codesOn(env)) await forgetDevices(env, s.admin ? ADMIN_KEY : s.name, device)
+        return new Response(removeFilesPage(s), { headers: h })
+      }
     }
     h.set('location', '/login')
     return new Response(null, { status: 303, headers: h })
@@ -272,7 +286,7 @@ async function handle(request: Request, env: Env, url: URL): Promise<Response> {
       const rec = !admin && env.USERS && USERNAME_RE.test(user) ? await getUser(env.USERS, user) : null
       if (admin || (rec && (await checkPassword(rec, pass)))) {
         await attempt.ok()
-        if (codes) return startSecondStep(env, admin ? null : rec)
+        if (codes) return startSecondStep(request, env, admin ? null : rec)
         return finishSignIn(env, admin ? null : rec, false)
       }
       await slowDown()
@@ -351,11 +365,13 @@ const toVerify = (token: string) => new Response(null, { status: 303, headers: {
 /** Whose authenticator to use. rec is null for the admin. */
 const ownerOf = async (env: Env, rec: UserRecord | null): Promise<Owner> => (rec ? { key: rec.name, bound: '' } : { key: ADMIN_KEY, bound: await adminVer(env) })
 
-/** The password was right: ask for a code, or set up an authenticator if there isn't one. */
-async function startSecondStep(env: Env, rec: UserRecord | null): Promise<Response> {
+/** The password was right: let a trusted device in, ask for a code, or set up an authenticator if there isn't one. */
+async function startSecondStep(request: Request, env: Env, rec: UserRecord | null): Promise<Response> {
   const owner = await ownerOf(env, rec)
+  const ver = rec ? rec.ver : owner.bound
   const purpose = (await hasAuthenticator(env, owner)) ? 'login' : 'setup'
-  return toVerify(await startStep(env, { user: owner.key, ver: rec ? rec.ver : owner.bound, purpose }))
+  if (purpose === 'login' && (await isTrusted(env, owner.key, ver, readCookie(request.headers.get('cookie'), DEVICE_COOKIE)))) return finishSignIn(env, rec, true)
+  return toVerify(await startStep(env, { user: owner.key, ver, purpose }))
 }
 
 /** Step two at /verify. */
@@ -373,7 +389,13 @@ async function handleVerify(request: Request, env: Env): Promise<Response> {
   if (fromElsewhere(request)) return html('Forbidden', 403)
 
   const owner = await ownerOf(env, rec)
-  const typed = String((await request.formData()).get('code') ?? '').slice(0, 40)
+  const form = await request.formData()
+  const typed = String(form.get('code') ?? '').slice(0, 40)
+  const signIn = async () => {
+    const res = await finishSignIn(env, rec, true)
+    if (form.get('trust') === '1') res.headers.append('set-cookie', deviceCookie(await trustDevice(env, c.user, c.ver, readCookie(cookies, DEVICE_COOKIE))))
+    return res
+  }
   if (c.purpose === 'move') {
     // Switching phones also needs the session that asked for it.
     const session = await getSession(env, cookies)
@@ -387,15 +409,18 @@ async function handleVerify(request: Request, env: Env): Promise<Response> {
       await slowDown()
       return page("That code isn't right, or it was already used. Wait for the app to show a new one, then try again.", 401)
     }
-    return (await endStep(env, c)) ? finishSignIn(env, rec, true) : startOver('Sign in again.')
+    return (await endStep(env, c)) ? signIn() : startOver('Sign in again.')
   }
 
   const step = await checkNewCode(c, typed)
   if (!step) return page("That code doesn't match. Check that you scanned this QR code and that your phone sets its time automatically, then enter the newest code.", 401)
   if (!(await endStep(env, c)) || !(await saveAuthenticator(env, owner, c, step))) return startOver('An authenticator is already set up for this account. Sign in again to use it.')
   const codes = await newBackupCodes(env, owner)
-  if (c.purpose === 'move') return html(backupPage(codes, '/account?done=move'), 200, { 'set-cookie': pendingCookie('', 0) })
-  const headers = (await finishSignIn(env, rec, true)).headers
+  if (c.purpose === 'move') {
+    await forgetDevices(env, c.user)
+    return html(backupPage(codes, '/account?done=move'), 200, { 'set-cookie': pendingCookie('', 0) })
+  }
+  const { headers } = await signIn()
   headers.delete('location')
   headers.set('content-type', 'text/html; charset=utf-8')
   headers.set('cache-control', 'no-store')
@@ -522,7 +547,8 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
 const ACCOUNT_DONE: Record<string, string> = {
   rename: 'Your username is changed. Use it the next time you sign in.',
   password: 'Your password is changed. You stay signed in here; other computers and browsers need the new password.',
-  move: 'Your new authenticator is set up. The old one no longer works.',
+  move: 'Your new authenticator is set up. The old one no longer works, and no devices are trusted.',
+  forget: 'No devices are trusted now. Each one needs a code at its next sign-in.',
 }
 
 async function handleAccount(request: Request, env: Env, session: Session): Promise<Response> {
@@ -532,12 +558,15 @@ async function handleAccount(request: Request, env: Env, session: Session): Prom
   const done = url.searchParams.get('done') ?? ''
   if (ACCOUNT_DONE[done]) {
     view.notice = { kind: 'ok', html: ACCOUNT_DONE[done] }
-    view.form = (done === 'move' ? 'authenticator' : done) as AccountView['form']
+    view.form = (done === 'move' || done === 'forget' ? 'authenticator' : done) as AccountView['form']
   }
   const rec = session.admin || !kv ? null : await getUser(kv, session.name)
   if (!session.admin && kv && !rec) return Response.redirect(new URL('/login', url).toString(), 303)
   const owner = await ownerOf(env, rec)
-  if (codesOn(env) && (session.admin || rec)) view.backupsLeft = await backupCodesLeft(env, owner)
+  if (codesOn(env) && (session.admin || rec)) {
+    view.backupsLeft = await backupCodesLeft(env, owner)
+    view.trusted = await trustedDevices(env, owner.key, rec ? rec.ver : owner.bound)
+  }
   if (request.method !== 'POST' || (!session.admin && !rec)) return html(accountPage(view))
 
   // Only accept forms posted from this site.
@@ -547,6 +576,12 @@ async function handleAccount(request: Request, env: Env, session: Session): Prom
   const current = String(form.get('current') ?? '')
   const fail = (form: AccountView['form'], msg: string, extra: Partial<AccountView> = {}) =>
     html(accountPage({ ...view, ...extra, form, notice: { kind: 'err', html: msg } }), 400)
+
+  // Only makes things safer, so it doesn't ask for the password.
+  if (action === 'forget' && codesOn(env)) {
+    await forgetDevices(env, owner.key)
+    return new Response(null, { status: 303, headers: { location: '/account?done=forget' } })
+  }
 
   const forCodes = (action === 'backup' || action === 'move') && codesOn(env)
   if (!forCodes && (!rec || (action !== 'rename' && action !== 'password'))) return fail('authenticator', 'Unknown action.')

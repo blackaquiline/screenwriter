@@ -32,6 +32,7 @@ function ensureSchema(db: D1) {
       // One authenticator per person. last_step stops a code from working twice.
       db.prepare('CREATE TABLE IF NOT EXISTS auth_totp (user TEXT PRIMARY KEY, secret TEXT NOT NULL, bound TEXT NOT NULL, last_step INTEGER NOT NULL)'),
       db.prepare('CREATE TABLE IF NOT EXISTS auth_backup (user TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (user, hash))'),
+      db.prepare('CREATE TABLE IF NOT EXISTS auth_devices (user TEXT NOT NULL, id TEXT NOT NULL, ver TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (user, id))'),
     ])
     .catch((e) => {
       ready = null
@@ -267,7 +268,7 @@ export async function checkCode(env: SecurityEnv, o: Owner, input: string): Prom
 /** Forget someone's authenticator and backup codes, so their next sign-in sets up a new one. */
 export async function removeAuthenticator(db: D1, key: string) {
   await ensureSchema(db)
-  await db.batch(['auth_totp', 'auth_backup', 'auth_steps'].map((t) => db.prepare(`DELETE FROM ${t} WHERE user = ?`).bind(key)))
+  await db.batch(['auth_totp', 'auth_backup', 'auth_devices', 'auth_steps'].map((t) => db.prepare(`DELETE FROM ${t} WHERE user = ?`).bind(key)))
 }
 
 /** Copy to a new username. The old one is removed after the account itself is renamed, so it is never left without. */
@@ -276,7 +277,50 @@ export async function copyAuthenticator(db: D1, from: string, to: string) {
   await db.batch([
     db.prepare('INSERT OR REPLACE INTO auth_totp (user, secret, bound, last_step) SELECT ?, secret, bound, last_step FROM auth_totp WHERE user = ?').bind(to, from),
     db.prepare('INSERT OR REPLACE INTO auth_backup (user, hash) SELECT ?, hash FROM auth_backup WHERE user = ?').bind(to, from),
+    db.prepare('INSERT OR REPLACE INTO auth_devices (user, id, ver, expires_at) SELECT ?, id, ver, expires_at FROM auth_devices WHERE user = ?').bind(to, from),
   ])
+}
+
+/* ---------- Trusted devices ---------- */
+
+/*
+ * A browser someone chose to trust skips the code, but never the password. It holds one
+ * random token, which several people sharing that browser can each trust separately.
+ * Trust ends after TRUST_DAYS, and at once when the password or authenticator changes ("ver").
+ */
+export const TRUST_DAYS = 90
+const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/
+const deviceId = backupHash // SHA-256 is enough: the token is 256 random bits
+
+export async function isTrusted(env: SecurityEnv, user: string, ver: string, token: string | undefined): Promise<boolean> {
+  if (!token || !TOKEN_RE.test(token)) return false
+  await ensureSchema(env.CLOUD!)
+  return !!(await env.CLOUD!.prepare('SELECT 1 AS x FROM auth_devices WHERE user = ? AND id = ? AND ver = ? AND expires_at > ?').bind(user, await deviceId(token), ver, Date.now()).first())
+}
+
+/** Trust this browser. Returns the token for its cookie. */
+export async function trustDevice(env: SecurityEnv, user: string, ver: string, existing: string | undefined): Promise<string> {
+  const db = env.CLOUD!
+  await ensureSchema(db)
+  const token = existing && TOKEN_RE.test(existing) ? existing : randomToken()
+  const now = Date.now()
+  await db.batch([
+    db.prepare('DELETE FROM auth_devices WHERE expires_at < ?').bind(now),
+    db.prepare('INSERT OR REPLACE INTO auth_devices (user, id, ver, expires_at) VALUES (?, ?, ?, ?)').bind(user, await deviceId(token), ver, now + TRUST_DAYS * 86_400_000),
+  ])
+  return token
+}
+
+export async function trustedDevices(env: SecurityEnv, user: string, ver: string): Promise<number> {
+  await ensureSchema(env.CLOUD!)
+  return (await env.CLOUD!.prepare('SELECT COUNT(*) AS n FROM auth_devices WHERE user = ? AND ver = ? AND expires_at > ?').bind(user, ver, Date.now()).first<{ n: number }>())?.n ?? 0
+}
+
+/** Stop trusting one browser, or all of someone's when no token is given. */
+export async function forgetDevices(env: SecurityEnv, user: string, token?: string) {
+  await ensureSchema(env.CLOUD!)
+  if (token === undefined) await env.CLOUD!.prepare('DELETE FROM auth_devices WHERE user = ?').bind(user).run()
+  else await env.CLOUD!.prepare('DELETE FROM auth_devices WHERE user = ? AND id = ?').bind(user, await deviceId(token)).run()
 }
 
 /* ---------- Steps between the password and being signed in ---------- */
