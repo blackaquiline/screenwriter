@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Cloud, CloudOff, Copy, Download, HardDrive, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, LayoutGrid, List, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 import { buildScriptFile, buildZip, defaultExportOptions, jsonToBlocks, type DocumentFormat, type ScriptFormat } from '../lib/exportFiles'
 import { blockText, paginate } from '../lib/layout'
+import { createContainer, moveFolder, placeCopy, placeFiles, readLibrary, renameContainer, setContainerDeleted, useLibrary } from '../lib/library'
+import { childrenOf, getContainer, pathOf, placeOf, type Container, type ContainerRow } from '../lib/libraryModel'
 import { pdfErrorMessage } from '../lib/pdfLoader'
-import { FREE_MODE, cloudQueue, deleteScript, duplicateOf, lastExported, listScripts, loadScript, markExported, saveOtherScript, setArchived } from '../lib/storage'
+import { FREE_MODE, NS, cloudQueue, deleteScript, duplicateOf, lastExported, listScripts, loadScript, markExported, saveOtherScript, setArchived } from '../lib/storage'
 import type { Script } from '../lib/types'
 import { countWords, documentText } from '../lib/document'
 import { safeName } from '../lib/download'
 import { DocumentExport } from './DocumentExport'
+import { CardMenu, ContainerCard, ContainerIcon, ContainerMenu, MenuItem, MoveModal, NameModal, NewContainerCard, PagePreview, startFileDrag, useFileDrop, type PreviewLine } from './FileCards'
 import { KindIcon } from './FilesMenu'
-import { Modal, Toggle } from './Popover'
+import { Modal, Popover, Toggle } from './Popover'
 
 interface Row {
   kind?: 'document'
@@ -23,10 +26,19 @@ interface Row {
   createdAt: number
   updatedAt: number
   archivedAt?: number
+  preview: PreviewLine[]
 }
 
+const PREVIEW_LINES = 14
+const previewOf = (lines: PreviewLine[]) =>
+  lines
+    .filter((l) => l.text.trim())
+    .slice(0, PREVIEW_LINES)
+    .map((l) => ({ ...l, text: l.text.slice(0, 300) }))
+
 function details(s: Script): Row {
-  if (s.kind === 'document')
+  if (s.kind === 'document') {
+    const text = documentText(s.content)
     return {
       kind: 'document',
       id: s.id,
@@ -34,11 +46,13 @@ function details(s: Script): Row {
       author: s.titlePage.author,
       pages: s.pages ?? 1,
       scenes: 0,
-      words: countWords(documentText(s.content)),
+      words: countWords(text),
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
       archivedAt: s.archivedAt,
+      preview: previewOf(text.split('\n').map((t) => ({ type: 'text', text: t }))),
     }
+  }
   const blocks = jsonToBlocks(s.content)
   const text = blocks.map(blockText).join(' ')
   return {
@@ -51,6 +65,7 @@ function details(s: Script): Row {
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
     archivedAt: s.archivedAt,
+    preview: previewOf(blocks.map((b) => ({ type: b.type, text: blockText(b) }))),
   }
 }
 
@@ -63,6 +78,8 @@ const when = (t: number) => {
 }
 
 type SortKey = 'title' | 'pages' | 'updatedAt'
+type Layout = 'grid' | 'list'
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /** What the file list needs from the editor that shows it. */
 export interface FilesProps {
@@ -70,8 +87,10 @@ export interface FilesProps {
   /** The open script with its latest, possibly unsaved, typing. */
   getCurrent: () => Script
   onOpen: (s: Script) => void
-  onNew: (kind: 'script' | 'document') => void
-  onImport: () => void
+  /** "into" is the project or folder being looked at, where the new file belongs. */
+  onNew: (kind: 'script' | 'document', into?: string) => void
+  onImport: (into?: string) => void
+  onRename: (id: string, title: string) => void
   onDeleted: (id: string) => void
   /** Archive (a time) or restore (undefined) the open file. The editor holds its latest copy, so it does the saving. */
   onArchiveCurrent: (archivedAt: number | undefined) => void
@@ -82,7 +101,8 @@ export interface FilesProps {
  * The file list: every script and document this person has, with its length and when it was last
  * changed, plus export, archive and delete, one at a time or for several selected files. Scripts live in this browser; for signed-in people they are
  * also saved to the site (and scripts saved from other computers are pulled in when the app opens),
- * so this list covers both. Shown on the Files tab of the Account window (AccountModal.tsx).
+ * so this list covers both. Files can be grouped in projects and folders (lib/library.ts).
+ * Shown on the Home page (HomePage.tsx) and on the Files tab of the Account window (AccountModal.tsx).
  */
 export function ScriptsHome({
   currentId,
@@ -92,9 +112,42 @@ export function ScriptsHome({
   onImport,
   onDeleted,
   onArchiveCurrent,
+  onRename,
   download,
   onClose,
-}: FilesProps & { onClose: () => void }) {
+  name = 'files',
+  defaultLayout = 'list',
+  inside,
+  onGo,
+}: FilesProps & {
+  onClose: () => void
+  /** Each place that shows this list remembers its own layout. */
+  name?: string
+  defaultLayout?: Layout
+  /** The open project or folder, where the page showing this keeps track of it. */
+  inside?: string
+  onGo?: (id: string | undefined) => void
+}) {
+  const library = useLibrary()
+  const [ownInside, setOwnInside] = useState<string>()
+  const wanted = onGo ? inside : ownInside
+  const here = getContainer(library, wanted)
+  const at = here ? wanted : undefined
+  const [view, setView] = useState<'all' | 'projects' | 'files'>('all')
+  const layoutKey = `${NS}:layout:${name}`
+  const [layout, setLayoutState] = useState<Layout>(() => (localStorage.getItem(layoutKey) as Layout | null) ?? defaultLayout)
+  const setLayout = (l: Layout) => {
+    setLayoutState(l)
+    try {
+      localStorage.setItem(layoutKey, l)
+    } catch {
+      /* only a preference */
+    }
+  }
+  const [naming, setNaming] = useState<{ title: string; initial?: string; action: string; save: (name: string) => void } | null>(null)
+  const [moving, setMoving] = useState<{ files: Row[] } | { folder: ContainerRow } | null>(null)
+  const [deletingContainer, setDeletingContainer] = useState<ContainerRow | null>(null)
+  const root = useRef<HTMLDivElement>(null)
   const [tick, setTick] = useState(0)
   const [cloud, setCloud] = useState<CloudStatus>(getCloudStatus)
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'updatedAt', desc: true })
@@ -124,15 +177,44 @@ export function ScriptsHome({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick, currentId, cloud.lastSync])
 
+  const places = useMemo(() => new Map(rows.map((r) => [r.id, placeOf(library, r.id)])), [rows, library])
+  const q = query.trim().toLowerCase()
+  const atTop = !at && !q && !archiveView
+  /** Files from different places in one list, so each says where it is. */
+  const mixed = archiveView || !!q || (atTop && view === 'files')
+
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const list = rows.filter((r) => !!r.archivedAt === archiveView && (show === 'all' || (r.kind ?? 'script') === show) && (!q || `${r.title} ${r.author}`.toLowerCase().includes(q)))
+    const within = (place: string | undefined) => !at || place === at || getContainer(library, place)?.parent === at
+    const visible = (r: Row) => {
+      const place = places.get(r.id)
+      if (archiveView) return true
+      if (q) return within(place)
+      if (at) return place === at
+      return view === 'files' || (view === 'all' && !place)
+    }
+    const list = rows.filter((r) => !!r.archivedAt === archiveView && visible(r) && (show === 'all' || (r.kind ?? 'script') === show) && (!q || `${r.title} ${r.author}`.toLowerCase().includes(q)))
     const dir = sort.desc ? -1 : 1
     return [...list].sort((a, b) => {
       if (sort.key === 'title') return dir * a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
       return dir * (a[sort.key] - b[sort.key])
     })
-  }, [rows, query, sort, show, archiveView])
+  }, [rows, places, library, at, view, q, sort, show, archiveView])
+
+  const containers = useMemo(() => {
+    if (archiveView) return []
+    if (!q) return at || view !== 'files' ? childrenOf(library, at) : []
+    const top = childrenOf(library, at)
+    return [...top, ...top.flatMap((c) => childrenOf(library, c.id))].filter((c) => c.name.toLowerCase().includes(q))
+  }, [library, at, view, q, archiveView])
+
+  const contents = (c: ContainerRow) => {
+    const inIt = rows.filter((r) => !r.archivedAt && (places.get(r.id) === c.id || getContainer(library, places.get(r.id))?.parent === c.id))
+    return { files: inIt.length, folders: childrenOf(library, c.id).length, changed: Math.max(0, ...inIt.map((r) => r.updatedAt)) }
+  }
+  const describe = (c: ContainerRow) => {
+    const { files, folders, changed } = contents(c)
+    return [q && c.parent && pathOf(library, c.parent), folders > 0 && plural(folders, 'folder'), files ? plural(files, 'file') : !folders && 'Empty', changed > 0 && when(changed)].filter(Boolean).join(' · ')
+  }
 
   const archivedCount = rows.filter((r) => r.archivedAt).length
   // Only files you can see are acted on: ones hidden by the search or a filter don't count.
@@ -143,16 +225,26 @@ export function ScriptsHome({
     anchor.current = null
   }
 
-  const modalOpen = !!(exporting || exportingMany || confirmDelete)
+  const goTo = (id: string | undefined) => {
+    clearSelection()
+    setQuery('')
+    setArchiveView(false)
+    setNotice(null)
+    if (onGo) onGo(id)
+    else setOwnInside(id)
+  }
+
+  const modalOpen = !!(exporting || exportingMany || confirmDelete || naming || moving || deletingContainer)
   const hasPicked = picked.length > 0
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || modalOpen) return
+      // An open menu closes itself first.
+      if (e.key !== 'Escape' || modalOpen || root.current?.querySelector('.ui-menu')) return
       if (hasPicked) setSelected(new Set())
       else onClose()
     }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
   }, [onClose, modalOpen, hasPicked])
 
   useEffect(() => {
@@ -176,6 +268,80 @@ export function ScriptsHome({
   }
 
   const storageFull = "This browser's storage is full, so not every file could be changed. Delete a file you no longer need, then try again."
+
+  /** Changes to projects and folders: say what happened, offer to undo it, and send it to the site. */
+  const organize = (change: () => void, text?: string, undo?: () => void) => {
+    try {
+      change()
+      if (text) setNotice({ text, undo: undo && (() => organize(undo, 'Undone')) })
+    } catch (e) {
+      console.error('Organizing failed', e)
+      setNotice({ text: storageFull })
+    }
+    if (CLOUD_ENABLED) void flush()
+  }
+
+  const moveFiles = (ids: string[], to: string | undefined) => {
+    const lib = readLibrary() // the folder may have been made a moment ago
+    const before = ids.map((id) => ({ id, in: placeOf(lib, id) })).filter((m) => m.in !== to)
+    clearSelection()
+    if (!before.length) return
+    const what = before.length === 1 ? `"${rows.find((r) => r.id === before[0].id)?.title ?? 'File'}"` : `${before.length} files`
+    const from = before.every((m) => m.in === before[0].in) ? pathOf(lib, before[0].in) : 'projects and folders'
+    organize(
+      () => placeFiles(ids.map((id) => ({ id, in: to }))),
+      to ? `Moved ${what} to ${pathOf(lib, to)}` : `Moved ${what} out of ${from}`,
+      () => placeFiles(before),
+    )
+  }
+
+  const newContainer = (kind: Container['kind']) => {
+    const parent = kind === 'folder' && here?.kind === 'project' ? at : undefined
+    setNaming({
+      title: `New ${kind}${parent ? ` in ${here?.name}` : ''}`,
+      action: 'Create',
+      save: (n) =>
+        organize(() => {
+          createContainer(kind, n, parent)
+          // Show it, wherever this was started from.
+          setView((v) => (v === 'files' ? 'all' : v))
+          setQuery('')
+          setArchiveView(false)
+          if (at && !parent) goTo(undefined)
+        }),
+    })
+  }
+
+  const deleteContainer = (c: ContainerRow) => {
+    setDeletingContainer(null)
+    if (at && (at === c.id || here?.parent === c.id)) goTo(c.parent)
+    organize(
+      () => setContainerDeleted(c.id, true),
+      `Deleted the ${c.kind} "${c.name}"`,
+      () => setContainerDeleted(c.id, false),
+    )
+  }
+
+  const containerActions = {
+    onRename: (c: ContainerRow) => setNaming({ title: `Rename ${c.kind}`, initial: c.name, action: 'Rename', save: (n) => organize(() => renameContainer(c.id, n)) }),
+    onMove: (c: ContainerRow) => setMoving({ folder: c }),
+    onDelete: (c: ContainerRow) => {
+      const { files, folders } = contents(c)
+      if (files || folders) setDeletingContainer(c)
+      else deleteContainer(c)
+    },
+  }
+
+  const renameFile = (r: Row) =>
+    setNaming({
+      title: `Rename ${r.kind ?? 'script'}`,
+      initial: r.title,
+      action: 'Rename',
+      save: (n) => {
+        organize(() => onRename(r.id, n))
+        setTick((t) => t + 1)
+      },
+    })
 
   const archive = (list: Row[], on: boolean, undoable = true) => {
     const done: Row[] = []
@@ -208,7 +374,9 @@ export function ScriptsHome({
       const s = load(r.id)
       if (!s) continue
       try {
-        saveOtherScript(duplicateOf(s))
+        const copy = duplicateOf(s)
+        saveOtherScript(copy)
+        placeCopy(s.id, copy.id)
         n++
       } catch (e) {
         console.error('Duplicating failed', e)
@@ -272,19 +440,63 @@ export function ScriptsHome({
     </th>
   )
 
+  const openRow = (r: Row) => {
+    const s = load(r.id)
+    if (s) onOpen(s)
+  }
+  const dragIds = (r: Row) => (selected.has(r.id) ? picked.map((x) => x.id) : [r.id])
+  const checkbox = (r: Row) => (
+    <input
+      type="checkbox"
+      className="block h-4 w-4 cursor-pointer accent-[var(--accent)]"
+      aria-label={`Select ${r.title}`}
+      checked={selected.has(r.id)}
+      onChange={(e) => pick(r.id, !!(e.nativeEvent as MouseEvent).shiftKey)}
+    />
+  )
+  const openBadge = <span className="flex-none rounded bg-[var(--accent-soft)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--accent)]">Open</span>
+  const emptyText = () => {
+    if (q || show !== 'all') return 'Nothing matches your search.'
+    if (archiveView) return 'Nothing archived. Use Archive on a file to put it away without deleting it.'
+    if (here) return `No files in this ${here.kind} yet. Make one with New, or move files here.`
+    if (rows.length > archivedCount) return 'All your files are in projects and folders.'
+    return archivedCount ? 'All your files are archived.' : 'No files yet. Make one with New.'
+  }
+  const showFiles = !(atTop && view === 'projects')
+  const showContainers = containers.length > 0 || (!archiveView && !q && (at ? here?.kind === 'project' : view !== 'files'))
+  const heading = (text: string) => <h2 className="mb-2 text-[12px] font-semibold text-[var(--muted)]">{text}</h2>
+
   return (
-    <div className="flex h-full flex-col bg-[var(--app)] text-[var(--text)]">
+    <div ref={root} className="flex h-full flex-col bg-[var(--app)] text-[var(--text)]">
       <div className="thin-scroll @container flex-1 overflow-auto p-4 sm:p-6">
-        <div className="mx-auto max-w-5xl">
+        <div className="mx-auto max-w-6xl">
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <input className="ui-input !w-64" placeholder="Search by title or author" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search files" />
-            <div className="flex rounded-lg bg-[var(--hover)] p-0.5" role="group" aria-label="Show">
-              {(['all', 'script', 'document'] as const).map((k) => (
-                <button key={k} aria-pressed={show === k} className={`rounded-md px-2.5 py-1 text-[12px] font-medium ${show === k ? 'bg-[var(--panel)] shadow-sm' : 'text-[var(--muted)]'}`} onClick={() => setShow(k)}>
-                  {k === 'all' ? 'All' : k === 'script' ? 'Scripts' : 'Documents'}
-                </button>
-              ))}
-            </div>
+            {atTop && (
+              <div className="flex rounded-lg bg-[var(--hover)] p-0.5" role="group" aria-label="Show">
+                {(['all', 'projects', 'files'] as const).map((k) => (
+                  <button
+                    key={k}
+                    aria-pressed={view === k}
+                    className={`rounded-md px-2.5 py-1 text-[12px] font-medium ${view === k ? 'bg-[var(--panel)] shadow-sm' : 'text-[var(--muted)]'}`}
+                    title={k === 'all' ? 'Projects, folders, and files that are in neither' : k === 'projects' ? 'Projects and folders only' : 'Every file, wherever it is'}
+                    onClick={() => {
+                      setView(k)
+                      clearSelection()
+                    }}
+                  >
+                    {k === 'all' ? 'All' : k === 'projects' ? 'Projects' : 'Files'}
+                  </button>
+                ))}
+              </div>
+            )}
+            {showFiles && (
+              <select className="ui-input !w-auto" aria-label="Kind of file" value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
+                <option value="all">All types</option>
+                <option value="script">Scripts</option>
+                <option value="document">Documents</option>
+              </select>
+            )}
             <button
               aria-pressed={archiveView}
               title={archiveView ? 'Back to your files' : 'Files you have put away'}
@@ -298,17 +510,86 @@ export function ScriptsHome({
               <Archive size={14} /> Archived {archivedCount > 0 && <span className="tabular-nums opacity-70">{archivedCount}</span>}
             </button>
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <button className="ui-btn" onClick={onImport}>
-                <Upload size={14} /> Import
-              </button>
-              <button className="ui-btn border border-[var(--border)]" onClick={() => onNew('document')}>
-                <Plus size={14} /> New document
-              </button>
-              <button className="ui-btn !bg-[var(--accent)] !text-white" onClick={() => onNew('script')}>
-                <Plus size={14} /> New script
-              </button>
+              {showFiles && layout === 'grid' && (
+                <select
+                  className="ui-input !w-auto"
+                  aria-label="Sort files by"
+                  value={sort.key}
+                  onChange={(e) => setSort({ key: e.target.value as SortKey, desc: e.target.value !== 'title' })}
+                >
+                  <option value="updatedAt">Last changed</option>
+                  <option value="title">Title</option>
+                  <option value="pages">Longest</option>
+                </select>
+              )}
+              <div className="flex rounded-lg bg-[var(--hover)] p-0.5" role="group" aria-label="Layout">
+                {(['grid', 'list'] as const).map((l) => (
+                  <button key={l} aria-pressed={layout === l} aria-label={l === 'grid' ? 'Grid' : 'List'} title={l === 'grid' ? 'Grid' : 'List'} className={`rounded-md px-2 py-1 ${layout === l ? 'bg-[var(--panel)] shadow-sm' : 'text-[var(--muted)]'}`} onClick={() => setLayout(l)}>
+                    {l === 'grid' ? <LayoutGrid size={15} /> : <List size={15} />}
+                  </button>
+                ))}
+              </div>
+              <Popover
+                align="right"
+                className="w-52"
+                title="New file, project or folder"
+                trigger={() => (
+                  <span className="ui-btn !bg-[var(--accent)] !text-white">
+                    <Plus size={14} /> New <ChevronDown size={14} />
+                  </span>
+                )}
+              >
+                {(close) => {
+                  const run = (fn: () => void) => () => {
+                    close()
+                    fn()
+                  }
+                  return (
+                    <>
+                      <MenuItem icon={<Clapperboard size={14} />} onClick={run(() => onNew('script', at))}>
+                        Script
+                      </MenuItem>
+                      <MenuItem icon={<FileText size={14} />} onClick={run(() => onNew('document', at))}>
+                        Document
+                      </MenuItem>
+                      <div className="my-1 h-px bg-[var(--border)]" />
+                      <MenuItem icon={<FolderKanban size={14} />} onClick={run(() => newContainer('project'))}>
+                        Project
+                      </MenuItem>
+                      <MenuItem icon={<Folder size={14} />} onClick={run(() => newContainer('folder'))}>
+                        Folder
+                      </MenuItem>
+                      <div className="my-1 h-px bg-[var(--border)]" />
+                      <MenuItem icon={<Upload size={14} />} title="Word, HTML, Final Draft or Fountain" onClick={run(() => onImport(at))}>
+                        Import a file…
+                      </MenuItem>
+                    </>
+                  )
+                }}
+              </Popover>
             </div>
           </div>
+
+          {here && !archiveView && (
+            <nav className="mb-1 flex min-w-0 flex-wrap items-center gap-1 text-[14px]" aria-label="Where you are">
+              <Crumb onClick={() => goTo(undefined)} onDropFiles={(ids) => moveFiles(ids, undefined)}>
+                All files
+              </Crumb>
+              {here.parent && (
+                <>
+                  <ChevronRight size={14} className="flex-none text-[var(--faint)]" />
+                  <Crumb onClick={() => goTo(here.parent)} onDropFiles={(ids) => moveFiles(ids, here.parent)}>
+                    {getContainer(library, here.parent)?.name}
+                  </Crumb>
+                </>
+              )}
+              <ChevronRight size={14} className="flex-none text-[var(--faint)]" />
+              <h1 className="flex min-w-0 items-center gap-1.5 px-1 font-semibold">
+                <ContainerIcon kind={here.kind} size={16} className="text-[var(--muted)]" /> <span className="truncate">{here.name}</span>
+              </h1>
+              <ContainerMenu c={{ ...here, id: at! }} align="left" {...containerActions} />
+            </nav>
+          )}
 
           {/* One fixed-height line, so ticking a file doesn't move the list. */}
           <div className="sticky -top-4 z-10 mb-2 flex min-h-10 flex-wrap items-center gap-1.5 bg-[var(--app)] py-1 text-[12px] sm:-top-6">
@@ -317,6 +598,9 @@ export function ScriptsHome({
                 <span className="mr-1 text-[13px] font-semibold" aria-live="polite">
                   {picked.length} selected
                 </span>
+                <BulkButton onClick={() => setMoving({ files: picked })}>
+                  <FolderInput size={14} /> Move
+                </BulkButton>
                 <BulkButton onClick={() => archive(picked, !archiveView)}>
                   {archiveView ? <ArchiveRestore size={14} /> : <Archive size={14} />} {archiveView ? 'Restore' : 'Archive'}
                 </BulkButton>
@@ -360,6 +644,98 @@ export function ScriptsHome({
             )}
           </div>
 
+          {showContainers && (
+            <section className="mb-5">
+              {showFiles && heading(here ? 'Folders' : 'Projects and folders')}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
+                {containers.map((c) => (
+                  <ContainerCard key={c.id} c={c} detail={describe(c)} onOpen={() => goTo(c.id)} onDropFiles={(ids) => moveFiles(ids, c.id)} {...containerActions} />
+                ))}
+                {!q && <NewContainerCard kind={here ? 'folder' : 'project'} onClick={() => newContainer(here ? 'folder' : 'project')} />}
+              </div>
+            </section>
+          )}
+
+          {showFiles && showContainers && heading(atTop && containers.length && view === 'all' ? 'Files not in a project or folder' : 'Files')}
+          {showFiles && layout === 'grid' && !shown.length && <p className="rounded-xl border border-dashed border-[var(--border)] px-3 py-10 text-center text-[13px] text-[var(--muted)]">{emptyText()}</p>}
+          {showFiles && layout === 'grid' && (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4 pb-32">
+              {shown.map((r) => {
+                const st = saved(r)
+                const canDelete = deletable([r]).length > 0
+                const where = mixed && pathOf(library, places.get(r.id))
+                return (
+                  <article
+                    key={r.id}
+                    draggable
+                    onDragStart={(e) => startFileDrag(e, dragIds(r))}
+                    className={`group relative rounded-xl border bg-[var(--panel)] hover:border-[var(--accent)] ${selected.has(r.id) ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'}`}
+                  >
+                    <button className="block w-full text-left" title={`Open ${r.title}`} onClick={() => openRow(r)}>
+                      <span className="block h-36 overflow-hidden rounded-t-xl bg-[var(--hover)] pt-4">
+                        <PagePreview lines={r.preview} document={r.kind === 'document'} />
+                      </span>
+                      <span className="block border-t border-[var(--border)] p-3">
+                        <span className="flex items-center gap-1.5 text-[13px] font-semibold">
+                          <KindIcon kind={r.kind} className="text-[var(--muted)]" />
+                          <span className="truncate">{r.title}</span>
+                          {r.id === currentId && openBadge}
+                        </span>
+                        <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
+                          <span className="truncate">
+                            {plural(r.pages, 'page')} · {when(r.updatedAt)}
+                          </span>
+                          <span className="ml-auto flex-none" title={`${st.label}. ${st.hint}`}>
+                            {st.icon}
+                          </span>
+                        </span>
+                        {where && (
+                          <span className="mt-0.5 flex items-center gap-1 text-[11.5px] text-[var(--muted)]">
+                            <Folder size={12} className="flex-none" /> <span className="truncate">{where}</span>
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    <div className={`absolute top-2 left-2 rounded bg-[var(--panel)] p-1 shadow-sm focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 ${hasPicked ? '' : 'opacity-0'}`}>{checkbox(r)}</div>
+                    <div className="absolute top-1.5 right-1.5 rounded-md bg-[var(--panel)] shadow-sm">
+                      <CardMenu label={`Options for ${r.title}`}>
+                        {(close) => {
+                          const run = (fn: () => void) => () => {
+                            close()
+                            fn()
+                          }
+                          return (
+                            <>
+                              <MenuItem icon={<Pencil size={14} />} onClick={run(() => renameFile(r))}>
+                                Rename
+                              </MenuItem>
+                              <MenuItem icon={<FolderInput size={14} />} onClick={run(() => setMoving({ files: [r] }))}>
+                                Move to…
+                              </MenuItem>
+                              <MenuItem icon={<Copy size={14} />} onClick={run(() => duplicate([r]))}>
+                                Duplicate
+                              </MenuItem>
+                              <MenuItem icon={<Download size={14} />} onClick={run(() => exportRows([r]))}>
+                                Export
+                              </MenuItem>
+                              <MenuItem icon={archiveView ? <ArchiveRestore size={14} /> : <Archive size={14} />} onClick={run(() => archive([r], !archiveView))}>
+                                {archiveView ? 'Restore' : 'Archive'}
+                              </MenuItem>
+                              <MenuItem danger icon={<Trash2 size={14} />} disabled={!canDelete} title={canDelete ? undefined : 'Open another file before deleting this one'} onClick={run(() => setConfirmDelete([r]))}>
+                                Delete
+                              </MenuItem>
+                            </>
+                          )
+                        }}
+                      </CardMenu>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+
+          {showFiles && layout === 'list' && (
           <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--panel)]">
             <table className="w-full text-left text-[13px]">
               <thead className="border-b border-[var(--border)] bg-[var(--panel-2)] text-[12px] text-[var(--muted)]">
@@ -382,7 +758,7 @@ export function ScriptsHome({
                   <th className="hidden w-20 px-3 py-2 font-medium @min-[720px]:table-cell">Scenes</th>
                   {header('updatedAt', 'Modified', 'hidden w-48 @min-[600px]:table-cell')}
                   <th className="hidden w-40 px-3 py-2 font-medium @min-[600px]:table-cell">Saved</th>
-                  <th className="w-32 px-3 py-2 @min-[600px]:w-44" />
+                  <th className="w-40 px-3 py-2 @min-[600px]:w-52" />
                 </tr>
               </thead>
               <tbody>
@@ -391,31 +767,22 @@ export function ScriptsHome({
                   const open = r.id === currentId
                   const canDelete = !(open && FREE_MODE)
                   return (
-                    <tr key={r.id} className={`border-b border-[var(--border)] last:border-0 hover:bg-[var(--hover)] ${selected.has(r.id) ? 'bg-[var(--accent-soft)]' : open ? 'bg-[var(--panel-2)]' : ''}`}>
+                    <tr key={r.id} draggable onDragStart={(e) => startFileDrag(e, dragIds(r))} className={`border-b border-[var(--border)] last:border-0 hover:bg-[var(--hover)] ${selected.has(r.id) ? 'bg-[var(--accent-soft)]' : open ? 'bg-[var(--panel-2)]' : ''}`}>
                       <td className="py-2.5 pl-3">
-                        <input
-                          type="checkbox"
-                          className="block h-4 w-4 cursor-pointer accent-[var(--accent)]"
-                          aria-label={`Select ${r.title}`}
-                          checked={selected.has(r.id)}
-                          onChange={(e) => pick(r.id, !!(e.nativeEvent as MouseEvent).shiftKey)}
-                        />
+                        {checkbox(r)}
                       </td>
                       <td className="max-w-0 px-3 py-2.5">
                         <button
                           className="flex w-full items-center gap-2 text-left font-medium hover:text-[var(--accent)]"
                           title={`Open ${r.title}`}
-                          onClick={() => {
-                            const s = load(r.id)
-                            if (s) onOpen(s)
-                          }}
+                          onClick={() => openRow(r)}
                         >
                           <KindIcon kind={r.kind} className="text-[var(--muted)]" />
                           <span className="truncate">{r.title}</span>
-                          {open && <span className="flex-none rounded bg-[var(--accent-soft)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--accent)]">Open</span>}
+                          {open && openBadge}
                         </button>
                         <span className="block truncate pl-[22px] text-[11.5px] text-[var(--muted)]">
-                          {[r.kind === 'document' ? 'Document' : 'Script', r.author && `by ${r.author}`, `${r.words.toLocaleString()} words`, r.archivedAt ? `archived ${new Date(r.archivedAt).toLocaleDateString()}` : `created ${new Date(r.createdAt).toLocaleDateString()}`].filter(Boolean).join(' · ')}
+                          {[mixed && pathOf(library, places.get(r.id)), r.kind === 'document' ? 'Document' : 'Script', r.author && `by ${r.author}`, `${r.words.toLocaleString()} words`, r.archivedAt ? `archived ${new Date(r.archivedAt).toLocaleDateString()}` : `created ${new Date(r.createdAt).toLocaleDateString()}`].filter(Boolean).join(' · ')}
                         </span>
                       </td>
                       <td className="hidden px-3 py-2.5 tabular-nums @min-[600px]:table-cell">{r.pages}</td>
@@ -439,6 +806,9 @@ export function ScriptsHome({
                             }}
                           >
                             <Download size={13} /> <span className="sr-only @min-[600px]:not-sr-only">Export</span>
+                          </button>
+                          <button className="ui-icon-btn !h-7 !w-7" title="Move to a project or folder" aria-label={`Move ${r.title}`} onClick={() => setMoving({ files: [r] })}>
+                            <FolderInput size={14} />
                           </button>
                           <button
                             className="ui-icon-btn !h-7 !w-7"
@@ -466,15 +836,71 @@ export function ScriptsHome({
                 {!shown.length && (
                   <tr>
                     <td colSpan={7} className="px-3 py-10 text-center text-[var(--muted)]">
-                      {query.trim() || show !== 'all' ? 'Nothing matches your search.' : archiveView ? 'Nothing archived. Use Archive on a file to put it away without deleting it.' : archivedCount ? 'All your files are archived.' : 'No files yet.'}
+                      {emptyText()}
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
+          )}
         </div>
       </div>
+
+      {naming && (
+        <NameModal
+          title={naming.title}
+          initial={naming.initial}
+          action={naming.action}
+          onSave={(n) => {
+            setNaming(null)
+            naming.save(n)
+          }}
+          onClose={() => setNaming(null)}
+        />
+      )}
+      {moving && (
+        <MoveModal
+          title={'folder' in moving ? `Move the folder "${moving.folder.name}"` : moving.files.length === 1 ? `Move "${moving.files[0].title}"` : `Move ${moving.files.length} files`}
+          folder={'folder' in moving}
+          current={'folder' in moving ? moving.folder.parent : moving.files.every((r) => places.get(r.id) === places.get(moving.files[0].id)) ? places.get(moving.files[0].id) : ''}
+          onMove={(to) => {
+            setMoving(null)
+            if ('files' in moving) return moveFiles(moving.files.map((r) => r.id), to)
+            const { id, name: folder, parent } = moving.folder
+            organize(
+              () => moveFolder(id, to),
+              `Moved the folder "${folder}"`,
+              () => moveFolder(id, parent),
+            )
+          }}
+          onError={() => {
+            setMoving(null)
+            setNotice({ text: storageFull })
+          }}
+          onClose={() => setMoving(null)}
+        />
+      )}
+      {deletingContainer && (
+        <Modal title={`Delete the ${deletingContainer.kind} "${deletingContainer.name}"?`} onClose={() => setDeletingContainer(null)} width={420}>
+          <p className="text-[13.5px] leading-relaxed">
+            <strong>Your files are kept.</strong>{' '}
+            {deletingContainer.parent
+              ? `Files in this folder move to the project "${getContainer(library, deletingContainer.parent)?.name}".`
+              : deletingContainer.kind === 'project'
+                ? 'The project and its folders go away, and the files in them go back to All files.'
+                : 'Files in this folder go back to All files.'}
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button className="ui-btn" onClick={() => setDeletingContainer(null)} autoFocus>
+              Cancel
+            </button>
+            <button className="ui-btn !bg-[#e5484d] !text-white" onClick={() => deleteContainer(deletingContainer)}>
+              <Trash2 size={13} /> Delete {deletingContainer.kind}
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {exporting?.kind === 'document' && (
         <DocumentExport
@@ -549,6 +975,15 @@ export function ScriptsHome({
         </Modal>
       )}
     </div>
+  )
+}
+
+function Crumb({ onClick, onDropFiles, children }: { onClick: () => void; onDropFiles: (ids: string[]) => void; children: ReactNode }) {
+  const { over, handlers } = useFileDrop(onDropFiles)
+  return (
+    <button {...handlers} className={`max-w-60 truncate rounded px-1 text-[var(--muted)] hover:text-[var(--accent)] ${over ? 'ring-2 ring-[var(--accent)]' : ''}`} onClick={onClick}>
+      {children}
+    </button>
   )
 }
 

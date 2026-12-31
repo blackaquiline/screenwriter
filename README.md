@@ -48,6 +48,15 @@ Signing in takes the password and a 6-digit code from an authenticator app (stan
 
 Signed-in people's scripts are also saved to the site (the `CLOUD` D1 database), so they can open them on any computer. The browser stays the main copy; changes are sent about once a minute and when the tab is hidden. Limits per person: 25 scripts and 25 MB (admin: 100 scripts, 100 MB), at most one save per script every 10 seconds, and 1,500 saves a day. Scripts are gzipped before they are stored. If a script was changed on two computers, the other version is kept as a separate script. The free version at `/write` doesn't use cloud save.
 
+## Home, projects and folders
+
+Signed-in people land on the Home page: a grid (or list) of their projects, folders and files. The Files tab of the Account window shows the same list (`src/components/ScriptsHome.tsx`). The address says what is showing (`#in=<id>` for a project or folder, `#file=<id>` for an open file), so Back and refresh work. The free version has projects and folders in its file list, but no Home page.
+
+- Projects hold files and folders. A folder can be in a project or stand on its own, but not inside another folder.
+- Which file is where is stored apart from the files (`src/lib/library.ts`, the `library` table), so moving a file never changes it. When two computers both made changes, they are combined and the newest change to each project, folder or file's place wins.
+- Deleting a project or folder never deletes files. Files in a folder go to its project, and files in a project go back to no project.
+- Google Drive backups include which project or folder the file was in, and a restored copy goes back there if it still exists.
+
 ## Archiving
 
-In All files, tick several scripts or documents to archive, export (as one .zip), duplicate or delete them together. Archiving only sets `archivedAt` on the file: nothing is removed, it is saved to the site and included in Google Drive backups like the rest of the file, and it can be restored from the Archived view. Archived files still count toward the cloud limits.
+In the file list, tick several scripts or documents to archive, export (as one .zip), duplicate or delete them together. Archiving only sets `archivedAt` on the file: nothing is removed, it is saved to the site and included in Google Drive backups like the rest of the file, and it can be restored from the Archived view. Archived files still count toward the cloud limits.

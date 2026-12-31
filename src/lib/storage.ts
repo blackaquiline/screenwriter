@@ -1,5 +1,6 @@
 import { defaultBoard, defaultNotes, type Script } from './types'
 import { blankDocument, normalizeDocSettings } from './document'
+import { mergeLibraries, parseLibrary } from './libraryModel'
 import { blankScript, sampleScript } from './sample'
 
 /**
@@ -68,6 +69,11 @@ function moveFormerSpaces() {
         localStorage.setItem(to, JSON.stringify([...new Set([...(parse(theirs) ?? []), ...(parse(mine) ?? [])])]))
       } else if (rest === 'cloud:synced' || rest === 'dictionary') {
         localStorage.setItem(to, JSON.stringify({ ...(parse(theirs) ?? {}), ...(parse(mine) ?? {}) }))
+      } else if (rest === 'library') {
+        localStorage.setItem(to, JSON.stringify(mergeLibraries(parseLibrary(theirs), parseLibrary(mine))))
+      } else if (rest === 'cloud:library') {
+        // The two were just combined, so the result has to go to the site.
+        localStorage.setItem(to, JSON.stringify({ rev: 0, dirty: true }))
       }
       // Anything else (prefs, current script) keeps the new space's value.
       localStorage.removeItem(k)
@@ -248,6 +254,12 @@ export function nextFile(): Script {
     if (s) return s
   }
   return createScript('blank')
+}
+
+/** The file that was open last, if it's still in use. */
+export function currentFile(): ScriptMeta | null {
+  const id = localStorage.getItem(CURRENT_KEY)
+  return listScripts().find((m) => m.id === id && !m.archived) ?? null
 }
 
 export function loadInitialScript(): Script {

@@ -1,14 +1,16 @@
 import { LoaderCircle, LogOut } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { flush, getCloudStatus } from '../lib/cloud'
+import { librarySync } from '../lib/library'
 import { cloudQueue, listScripts } from '../lib/storage'
 import { Modal } from './Popover'
 
-/** Files in this browser whose latest version isn't on the site. */
+/** What's in this browser whose latest version isn't on the site. */
 function unsavedFiles() {
   const dirty = cloudQueue.dirty()
   const onSite = new Set(getCloudStatus().cloudIds ?? [])
-  return listScripts().filter((m) => dirty.has(m.id) || !onSite.has(m.id))
+  const files: { id: string; title: string }[] = listScripts().filter((m) => dirty.has(m.id) || !onSite.has(m.id))
+  return librarySync.get().dirty ? [{ id: 'library', title: 'Your projects and folders (which files are in them)' }, ...files] : files
 }
 
 /**

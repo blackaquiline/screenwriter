@@ -30,6 +30,7 @@ export const LIMITS = {
   adminMaxUserBytes: 100_000_000,
   minSaveGapMs: 10_000,
   dailySaves: 1500,
+  maxLibraryBytes: 500_000, // projects and folders, uncompressed
 }
 
 let ready: Promise<unknown> | null = null
@@ -42,6 +43,8 @@ function ensureSchema(db: D1) {
           saved_at INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (user, id))`,
       ),
       db.prepare(`CREATE TABLE IF NOT EXISTS usage (user TEXT NOT NULL, day TEXT NOT NULL, saves INTEGER NOT NULL, PRIMARY KEY (user, day))`),
+      // Projects and folders: one row per person, combined with other computers' changes by the app (src/lib/libraryModel.ts).
+      db.prepare(`CREATE TABLE IF NOT EXISTS library (user TEXT NOT NULL PRIMARY KEY, rev INTEGER NOT NULL, data TEXT NOT NULL)`),
     ])
     .catch((e) => {
       ready = null
@@ -66,6 +69,9 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 
 const ID_RE = /^[a-z0-9]{6,40}$/i
 const today = () => new Date().toISOString().slice(0, 10)
+const DAILY_LIMIT_MESSAGE = "You've reached today's cloud save limit. Your work is still saved in this browser, and cloud saving resumes tomorrow."
+const countSave = (db: D1, user: string) =>
+  db.prepare('INSERT INTO usage (user, day, saves) VALUES (?, ?, 1) ON CONFLICT (user, day) DO UPDATE SET saves = saves + 1').bind(user, today())
 
 export interface UsageRow {
   user: string
@@ -82,16 +88,40 @@ export async function usageByUser(db: D1): Promise<Map<string, UsageRow>> {
 
 export async function deleteUserScripts(db: D1, user: string) {
   await ensureSchema(db)
-  await db.batch([db.prepare('DELETE FROM scripts WHERE user = ?').bind(user), db.prepare('DELETE FROM usage WHERE user = ?').bind(user)])
+  await db.batch(['scripts', 'usage', 'library'].map((table) => db.prepare(`DELETE FROM ${table} WHERE user = ?`).bind(user)))
 }
 
 /** Move someone's cloud scripts and save counts to their new username. */
 export async function renameUserScripts(db: D1, from: string, to: string) {
   await ensureSchema(db)
-  await db.batch([
-    db.prepare('UPDATE scripts SET user = ? WHERE user = ?').bind(to, from),
-    db.prepare('UPDATE usage SET user = ? WHERE user = ?').bind(to, from),
-  ])
+  await db.batch(['scripts', 'usage', 'library'].map((table) => db.prepare(`UPDATE ${table} SET user = ? WHERE user = ?`).bind(to, from)))
+}
+
+/** Projects and folders. Each save names the version it was based on, and is refused with the current one if that has changed. */
+async function handleLibrary(request: Request, db: D1, user: string): Promise<Response> {
+  const current = async () => (await db.prepare('SELECT rev, data FROM library WHERE user = ?').bind(user).first<{ rev: number; data: string }>()) ?? { rev: 0, data: null }
+  if (request.method === 'GET') return json(await current())
+  if (request.method !== 'PUT') return json({ error: 'Not allowed' }, 405)
+
+  const text = await request.text()
+  if (text.length > LIMITS.maxLibraryBytes) return json({ error: 'too_big' }, 413)
+  try {
+    const data = JSON.parse(text)
+    if (typeof data?.containers !== 'object' || typeof data?.places !== 'object') throw new Error()
+  } catch {
+    return json({ error: 'Not a library' }, 400)
+  }
+  const usage = await db.prepare('SELECT saves FROM usage WHERE user = ? AND day = ?').bind(user, today()).first<{ saves: number }>()
+  if ((usage?.saves ?? 0) >= LIMITS.dailySaves) return json({ error: 'daily_limit', message: DAILY_LIMIT_MESSAGE }, 429)
+
+  const base = Number(new URL(request.url).searchParams.get('base') ?? 0)
+  const saved = await (base
+    ? db.prepare('UPDATE library SET rev = rev + 1, data = ? WHERE user = ? AND rev = ? RETURNING rev').bind(text, user, base)
+    : db.prepare('INSERT INTO library (data, user, rev) VALUES (?, ?, 1) ON CONFLICT (user) DO NOTHING RETURNING rev').bind(text, user)
+  ).first<{ rev: number }>()
+  if (!saved) return json({ error: 'conflict', ...(await current()) }, 409)
+  await countSave(db, user).run()
+  return json({ ok: true, rev: saved.rev })
 }
 
 /** Handles /api/cloud/... for a signed-in person. */
@@ -108,6 +138,8 @@ export async function handleCloud(request: Request, db: D1 | undefined, user: st
     if (origin && origin !== url.origin) return json({ error: 'Forbidden' }, 403)
   }
 
+  if (id === 'library') return handleLibrary(request, db, user)
+
   // List
   if (!id) {
     if (request.method !== 'GET') return json({ error: 'Not allowed' }, 405)
@@ -116,8 +148,10 @@ export async function handleCloud(request: Request, db: D1 | undefined, user: st
       .bind(user)
       .all<{ id: string; title: string; updatedAt: number; size: number }>()
     const usage = await db.prepare('SELECT saves FROM usage WHERE user = ? AND day = ?').bind(user, today()).first<{ saves: number }>()
+    const library = await db.prepare('SELECT rev FROM library WHERE user = ?').bind(user).first<{ rev: number }>()
     return json({
       scripts: results,
+      library: library?.rev ?? 0,
       usage: { scripts: results.length, bytes: results.reduce((n, r) => n + r.size, 0), savesToday: usage?.saves ?? 0 },
       limits: { maxScripts, maxUserBytes, maxScriptBytes: LIMITS.maxScriptBytes, dailySaves: LIMITS.dailySaves },
     })
@@ -166,7 +200,7 @@ export async function handleCloud(request: Request, db: D1 | undefined, user: st
   }
   const usage = await db.prepare('SELECT saves FROM usage WHERE user = ? AND day = ?').bind(user, today()).first<{ saves: number }>()
   if ((usage?.saves ?? 0) >= LIMITS.dailySaves) {
-    return json({ error: 'daily_limit', message: "You've reached today's cloud save limit. Your work is still saved in this browser, and cloud saving resumes tomorrow." }, 429)
+    return json({ error: 'daily_limit', message: DAILY_LIMIT_MESSAGE }, 429)
   }
 
   const data = await gzip(text)
@@ -187,9 +221,7 @@ export async function handleCloud(request: Request, db: D1 | undefined, user: st
          ON CONFLICT (user, id) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at, saved_at = excluded.saved_at, size = excluded.size, data = excluded.data`,
       )
       .bind(user, id, title, script.updatedAt, now, data.byteLength, data),
-    db
-      .prepare('INSERT INTO usage (user, day, saves) VALUES (?, ?, 1) ON CONFLICT (user, day) DO UPDATE SET saves = saves + 1')
-      .bind(user, today()),
+    countSave(db, user),
   ])
   return json({ ok: true, updatedAt: script.updatedAt, size: data.byteLength })
 }

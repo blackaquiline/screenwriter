@@ -259,7 +259,11 @@ await test('a trusted device skips the code, but never the password', async () =
   shared.jar.sw_device = kim.jar.sw_device
   assert.equal((await shared.login('pat', 'pats-password')).to, '/verify')
   // Renaming keeps it. Forgetting, removing files, a new password and running out of time end it.
+  const db = await mf.getD1Database('CLOUD')
+  await kim.go('/api/cloud')
+  await db.prepare("INSERT INTO library (user, rev, data) VALUES ('kim', 3, '{}')").run()
   await kim.go('/account', { action: 'rename', current: 'kims-password', username: 'kimmy' })
+  assert.deepEqual(JSON.parse((await kim.go('/api/cloud/library')).text), { rev: 3, data: '{}' })
   const again = async (pw = 'kims-password') => (await kim.go('/logout'), (await kim.login('kimmy', pw)).to)
   const trustAgain = (n) => kim.go('/verify', { code: kimBackups[n], trust: '1' })
   assert.equal(await again(), '/')
@@ -276,6 +280,23 @@ await test('a trusted device skips the code, but never the password', async () =
   assert.equal(await again('kims-new-one'), '/')
   await (await mf.getD1Database('CLOUD')).prepare('UPDATE auth_devices SET expires_at = 1').run()
   assert.equal(await again('kims-new-one'), '/verify')
+})
+
+await test('projects and folders are saved per person, and never over a newer version', async () => {
+  const put = async (base, body) => {
+    const res = await mf.dispatchFetch(`${HOST}/api/cloud/library?base=${base}`, { method: 'PUT', body, headers: { cookie: Object.entries(boss.jar).map(([k, v]) => `${k}=${v}`).join('; '), origin: HOST } })
+    return { status: res.status, ...(await res.json()) }
+  }
+  const lib = (name) => JSON.stringify({ containers: { a: { kind: 'project', name, createdAt: 1, at: 1 } }, places: {} })
+  const get = async (b) => JSON.parse((await b.go('/api/cloud/library')).text)
+  assert.deepEqual(await get(boss), { rev: 0, data: null })
+  assert.equal((await put(0, lib('One'))).rev, 1)
+  const late = await put(0, lib('Two'))
+  assert.deepEqual([late.status, late.rev, late.data], [409, 1, lib('One')])
+  assert.equal((await put(1, lib('Two'))).rev, 2)
+  assert.equal((await put(1, lib('Three'))).status, 409)
+  assert.equal((await put(2, 'nonsense')).status, 400)
+  assert.equal(JSON.parse((await boss.go('/api/cloud')).text).library, 2)
 })
 
 await test('wrong codes are limited', async () => {

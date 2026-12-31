@@ -14,7 +14,7 @@ function ago(t?: number) {
 }
 
 /** Top-bar button showing whether scripts are saved to the site (signed-in only). */
-export function CloudButton({ scriptId, onChange }: { scriptId: string; onChange?: () => void }) {
+export function CloudButton({ scriptId, onChange }: { scriptId?: string; onChange?: () => void }) {
   const [st, setSt] = useState<CloudStatus>(getCloudStatus)
   const [, tick] = useState(0)
   useEffect(() => onCloudStatus(setSt), [])
@@ -31,7 +31,7 @@ export function CloudButton({ scriptId, onChange }: { scriptId: string; onChange
   const problem = st.state === 'error' || st.state === 'full' || st.state === 'limit'
   const Icon = busy ? RefreshCw : st.state === 'offline' ? CloudOff : problem ? CloudAlert : st.state === 'saved' ? CloudCheck : Cloud
   const label = busy ? 'Saving…' : st.state === 'offline' ? 'Offline' : problem ? 'Not saved' : 'Saved'
-  const thisOne = st.cloudIds?.includes(scriptId)
+  const thisOne = !!scriptId && st.cloudIds?.includes(scriptId)
 
   return (
     <Popover
@@ -55,7 +55,7 @@ export function CloudButton({ scriptId, onChange }: { scriptId: string; onChange
             <div>
               Last saved to the site: <b className="text-[var(--text)]">{ago(st.lastSync)}</b>
             </div>
-            <div>This file: {thisOne ? 'on the site' : 'not on the site yet'}</div>
+            {scriptId && <div>This file: {thisOne ? 'on the site' : 'not on the site yet'}</div>}
             {st.usage && st.limits && (
               <div>
                 Using {st.usage.scripts} of {st.limits.maxScripts} files, {size(st.usage.bytes)} of {size(st.limits.maxUserBytes)}

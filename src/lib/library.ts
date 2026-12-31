@@ -1,0 +1,97 @@
+import { useMemo, useSyncExternalStore } from 'react'
+import { canonical, emptyLibrary, mergeLibraries, parseLibrary, placeOf, type Container, type Library } from './libraryModel'
+import { NS, newId } from './storage'
+
+/** Projects and folders, as kept in this browser. cloud.ts saves them to the site. */
+
+const KEY = `${NS}:library`
+const SYNC_KEY = `${NS}:cloud:library`
+export const MAX_NAME = 80
+
+const listeners = new Set<() => void>()
+const emit = () => listeners.forEach((l) => l())
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => e.key === KEY && emit()) // changed in another tab
+
+const readRaw = () => localStorage.getItem(KEY) ?? ''
+export const readLibrary = () => parseLibrary(readRaw())
+
+export function useLibrary(): Library {
+  const raw = useSyncExternalStore((l) => {
+    listeners.add(l)
+    return () => listeners.delete(l)
+  }, readRaw)
+  return useMemo(() => parseLibrary(raw), [raw])
+}
+
+/** Which version from the site this browser last saw, and whether there is anything newer here. */
+export const librarySync = {
+  get(): { rev: number; dirty: boolean } {
+    try {
+      return { rev: 0, dirty: false, ...JSON.parse(localStorage.getItem(SYNC_KEY) ?? '{}') }
+    } catch {
+      return { rev: 0, dirty: false }
+    }
+  },
+  set: (v: { rev: number; dirty: boolean }) => localStorage.setItem(SYNC_KEY, JSON.stringify(v)),
+}
+
+/** Combine the site's version with this browser's. */
+export function mergeFromSite(raw: string | null, rev: number) {
+  const theirs = raw ? parseLibrary(raw) : emptyLibrary()
+  const merged = mergeLibraries(readLibrary(), theirs)
+  localStorage.setItem(KEY, JSON.stringify(merged))
+  librarySync.set({ rev, dirty: canonical(merged) !== canonical(theirs) })
+  emit()
+}
+
+/** Throws if the browser's storage is full. */
+function edit(fn: (lib: Library) => void) {
+  const lib = readLibrary()
+  fn(lib)
+  localStorage.setItem(KEY, JSON.stringify(lib))
+  librarySync.set({ ...librarySync.get(), dirty: true })
+  emit()
+}
+
+/** Later than the entry it replaces, even if another computer's clock is ahead. */
+const after = (at = 0) => Math.max(Date.now(), at + 1)
+const cleanName = (name: string) => name.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME)
+
+export function createContainer(kind: Container['kind'], name: string, parent?: string): string {
+  const id = newId()
+  const now = Date.now()
+  edit((lib) => (lib.containers[id] = { kind, name: cleanName(name) || `Untitled ${kind}`, ...(parent && { parent }), createdAt: now, at: now }))
+  return id
+}
+
+function editContainer(id: string, change: (c: Container) => Container) {
+  edit((lib) => {
+    const c = lib.containers[id]
+    if (c) lib.containers[id] = { ...change(c), at: after(c.at) }
+  })
+}
+export const renameContainer = (id: string, name: string) => editContainer(id, (c) => ({ ...c, name: cleanName(name) || c.name }))
+/** Files inside are kept (see placeOf), and restoring puts everything back as it was. */
+export const setContainerDeleted = (id: string, deleted: boolean) => editContainer(id, ({ deleted: _d, ...c }) => (deleted ? { ...c, deleted } : c))
+export const moveFolder = (id: string, parent: string | undefined) => editContainer(id, ({ parent: _p, ...c }) => (parent ? { ...c, parent } : c))
+
+/** Put each file in a project or folder, or in neither. */
+export function placeFiles(moves: { id: string; in?: string }[]) {
+  if (moves.length)
+    edit((lib) => {
+      for (const m of moves) lib.places[m.id] = { ...(m.in && { in: m.in }), at: after(lib.places[m.id]?.at) }
+    })
+}
+
+/** For a file that was just made: put it where it belongs. Never stops the file from opening. */
+export function placeNewFile(id: string, container: string | undefined) {
+  if (!container) return
+  try {
+    placeFiles([{ id, in: container }])
+  } catch (e) {
+    console.error('Could not put the new file in its folder', e)
+  }
+}
+export const placeOfFile = (id: string) => placeOf(readLibrary(), id)
+/** A copy goes next to its original. */
+export const placeCopy = (originalId: string, copyId: string) => placeNewFile(copyId, placeOfFile(originalId))

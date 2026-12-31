@@ -1,6 +1,8 @@
-import { ChevronDown, Clapperboard, Copy, FileText, Home, LogOut, Pencil, Plus, Settings, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, Clapperboard, Copy, FileText, Files, LogOut, Pencil, Plus, Settings, Trash2, Upload } from 'lucide-react'
 import { useState } from 'react'
 import { createDocument, createScript, deleteScript, duplicateOf, FREE_MODE, listScripts, loadScript, ME, nextFile } from '../lib/storage'
+import { placeCopy, useLibrary } from '../lib/library'
+import { pathOf, placeOf } from '../lib/libraryModel'
 import type { Script } from '../lib/types'
 import { Popover } from './Popover'
 
@@ -35,6 +37,7 @@ export function FilesMenu({
   const [settingsFor, setSettingsFor] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
   const [, refresh] = useState(0)
+  const library = useLibrary()
 
   return (
     <Popover
@@ -59,9 +62,9 @@ export function FilesMenu({
             }}
           >
             <span className="flex items-center gap-2">
-              <Home size={14} /> All files
+              <Files size={14} /> All files
             </span>
-            <span className="text-[11px] text-[var(--faint)]">select, archive, export</span>
+            <span className="text-[11px] text-[var(--faint)]">projects, folders, export</span>
           </button>
           <div className="my-1 h-px bg-[var(--border)]" />
           <div className="px-2.5 pt-1 pb-1 text-[11px] font-semibold text-[var(--muted)] uppercase">Scripts and documents</div>
@@ -81,7 +84,7 @@ export function FilesMenu({
                     <KindIcon kind={m.kind} className="text-[var(--muted)]" />
                     <span className="min-w-0 flex-1 truncate">
                       {m.title}
-                      <span className="block text-[11px] text-[var(--faint)]">{m.archived && 'Archived · '}{new Date(m.updatedAt).toLocaleString()}</span>
+                      <span className="block truncate text-[11px] text-[var(--faint)]">{[m.archived && 'Archived', pathOf(library, placeOf(library, m.id)), new Date(m.updatedAt).toLocaleString()].filter(Boolean).join(' · ')}</span>
                     </span>
                   </button>
                   <button
@@ -167,7 +170,9 @@ export function FilesMenu({
                         setSettingsFor(null)
                         close()
                         onToast('Duplicated')
-                        onOpen(duplicateOf(s))
+                        const copy = duplicateOf(s)
+                        placeCopy(s.id, copy.id)
+                        onOpen(copy)
                       }}
                     >
                       <span className="flex items-center gap-2">
