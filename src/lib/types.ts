@@ -199,6 +199,8 @@ export interface Script {
   pages?: number
   id: string
   titlePage: TitlePage
+  /** New documents only: the title still follows the first line of text (see autoTitled in document.ts). */
+  autoTitle?: true
   /** Designed cover page. Scripts without one use the standard title page layout. */
   cover?: CoverDesign
   /** TipTap JSON document. */

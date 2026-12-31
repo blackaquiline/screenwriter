@@ -1,5 +1,5 @@
 import { defaultBoard, defaultNotes, type Script } from './types'
-import { blankDocument, normalizeDocSettings } from './document'
+import { blankDocument, normalizeDocSettings, withTitle } from './document'
 import { mergeLibraries, parseLibrary } from './libraryModel'
 import { blankScript, sampleScript } from './sample'
 
@@ -167,8 +167,7 @@ export function setArchived(id: string, on: boolean) {
 /** A separate copy of a file. A copy of an archived file is not archived. */
 export function duplicateOf(s: Script): Script {
   const copy = normalizeScript({ ...s, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() })
-  copy.titlePage = { ...copy.titlePage, title: `${s.titlePage.title || 'Untitled'} (copy)` }
-  return copy
+  return withTitle(copy, `${s.titlePage.title || 'Untitled'} (copy)`)
 }
 
 /** Write a script without making it current or queueing it for cloud save (used when it came from the cloud). */

@@ -189,7 +189,49 @@ export function documentText(doc: unknown): string {
   return out.join('\n')
 }
 
+/* ---------- Naming a new document after its first line ---------- */
+
+const TITLE_MAX = 60
+
+/** The first two lines with words in them. Blank lines, rules and pictures don't count. */
+function firstLines(doc: DocNode): string[] {
+  const found: string[] = []
+  const walk = (n: DocNode) => {
+    if (found.length > 1) return
+    if (!TEXTBLOCKS.has(n.type ?? '')) return (n.content ?? []).forEach(walk)
+    const text = (n.content ?? []).map((c) => (c.type === 'hardBreak' ? '\n' : (c.text ?? ''))).join('')
+    for (const line of text.split('\n')) if (/[\p{L}\p{N}]/u.test(line)) found.push(line.trim().replace(/\s+/g, ' '))
+  }
+  walk(doc)
+  return found
+}
+
+/** A long line is cut after a whole word. */
+function clipTitle(line: string): string {
+  const chars = [...line]
+  if (chars.length <= TITLE_MAX) return line
+  const cut = chars.slice(0, TITLE_MAX + 1).join('')
+  const space = cut.lastIndexOf(' ')
+  return space > 0 ? cut.slice(0, space).replace(/[\s,;:.-]+$/, '') : chars.slice(0, TITLE_MAX).join('')
+}
+
+/**
+ * While a new document has autoTitle, its title is its first line of text. Once there is
+ * text after that line the name is settled, and later edits don't change it.
+ */
+export function autoTitled(s: Script): Script {
+  if (!s.autoTitle) return s
+  const [first, next] = firstLines(s.content as DocNode)
+  const title = first ? clipTitle(first) : UNTITLED_DOCUMENT
+  return { ...s, titlePage: { ...s.titlePage, title }, autoTitle: next ? undefined : true }
+}
+
+/** Give a file a chosen title, which stops it from following the first line. */
+export const withTitle = (s: Script, title: string): Script => ({ ...s, titlePage: { ...s.titlePage, title }, autoTitle: undefined })
+
 export const countWords = (text: string) => text.match(/\S*[\p{L}\p{N}]\S*/gu)?.length ?? 0
+
+const UNTITLED_DOCUMENT = 'Untitled Document'
 
 export function blankDocument(id: string): Script {
   const now = Date.now()
@@ -198,7 +240,8 @@ export function blankDocument(id: string): Script {
     doc: normalizeDocSettings(),
     pages: 1,
     id,
-    titlePage: { title: 'Untitled Document', credit: '', author: '', source: '', draftDate: '', contact: '' },
+    autoTitle: true,
+    titlePage: { title: UNTITLED_DOCUMENT, credit: '', author: '', source: '', draftDate: '', contact: '' },
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
     settings: { ...DEFAULT_SETTINGS },
     cast: {},

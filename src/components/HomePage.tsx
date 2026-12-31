@@ -5,6 +5,7 @@ import { download } from '../lib/download'
 import { IMPORT_ACCEPT, importFile } from '../lib/importFile'
 import { placeNewFile } from '../lib/library'
 import { go } from '../lib/route'
+import { withTitle } from '../lib/document'
 import { createDocument, createScript, currentFile, loadPrefs, loadScript, ME, saveOtherScript, savePrefs, saveScript, listScripts, type Theme } from '../lib/storage'
 import type { Script } from '../lib/types'
 import { AccountButton, AccountModal, accountReopening } from './AccountModal'
@@ -59,7 +60,7 @@ export default function HomePage({ inside, onOpen }: { inside?: string; onOpen: 
     },
     onRename: (id, title) => {
       const s = loadScript(id)
-      if (s) saveOtherScript({ ...s, titlePage: { ...s.titlePage, title: title.trim() }, updatedAt: Date.now() })
+      if (s) saveOtherScript({ ...withTitle(s, title.trim()), updatedAt: Date.now() })
       refresh((n) => n + 1)
     },
     onDeleted: () => refresh((n) => n + 1),
