@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, History, LayoutGrid, List, PenLine, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Clapperboard, Cloud, CloudOff, Copy, Download, FileText, Folder, FolderInput, FolderKanban, HardDrive, History, LayoutGrid, List, PenLine, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 import { buildScriptFile, buildZip, defaultExportOptions, jsonToBlocks, type DocumentFormat, type ScriptFormat } from '../lib/exportFiles'
 import { blockText, paginate } from '../lib/layout'
@@ -501,11 +501,23 @@ export function ScriptsHome({
         <div className="mx-auto max-w-6xl">
           {here && titled && (
             <header className="mb-5">
-              <Crumb onClick={() => goTo(undefined)} onDropFiles={(ids) => moveFiles(ids, undefined)}>
-                <span className="flex items-center gap-1 text-[13px]">
-                  <ArrowLeft size={13} /> {archiveView ? 'All archived files' : 'All files'}
+              <nav className="flex min-w-0 flex-wrap items-center gap-1 text-[13px]" aria-label="Breadcrumbs">
+                <Crumb onClick={() => goTo(undefined)} onDropFiles={(ids) => moveFiles(ids, undefined)}>
+                  {archiveView ? 'All archived files' : 'All files'}
+                </Crumb>
+                {here.parent && (
+                  <>
+                    <ChevronRight size={14} className="flex-none text-[var(--faint)]" />
+                    <Crumb onClick={() => goTo(titled.id)} onDropFiles={(ids) => moveFiles(ids, titled.id)}>
+                      {titled.name}
+                    </Crumb>
+                  </>
+                )}
+                <ChevronRight size={14} className="flex-none text-[var(--faint)]" />
+                <span aria-current="page" className="min-w-0 break-words">
+                  {here.name}
                 </span>
-              </Crumb>
+              </nav>
               <div className="mt-1.5 flex items-center gap-3">
                 <ContainerTile id={titled.id} kind={titled.kind} large />
                 <h1 className={`min-w-0 leading-tight font-bold break-words ${name === 'home' ? 'text-[26px] sm:text-[34px]' : 'text-[22px] sm:text-[26px]'}`}>
