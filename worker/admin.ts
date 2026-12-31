@@ -16,9 +16,8 @@ export interface AdminView {
   kvMissing?: boolean
   /** Set when the admin clicked Delete: show the confirmation step for this account. */
   confirmDelete?: string
-  /** Settings still needed before emailed sign-in codes turn on. Empty when they are on. */
-  codesMissing: string[]
-  adminEmail?: string
+  /** Who has set up an authenticator app. Not set where sign-in has no codes. */
+  authenticators?: Set<string>
 }
 
 export function adminPage(v: AdminView): string {
@@ -35,7 +34,7 @@ export function adminPage(v: AdminView): string {
   <td><b>${esc(u.name)}</b>${u.formerNames?.length ? `<div class="muted" style="font-size:12px">was ${u.formerNames.map(esc).join(', ')}</div>` : ''}</td>
   <td data-l="Created">${when(u.createdAt)}</td>
   <td data-l="Last sign-in">${when(u.lastLogin)}</td>
-  <td data-l="Email" style="overflow-wrap:anywhere">${u.email ? esc(u.email) : '<span class="muted">not verified</span>'}</td>
+  <td data-l="Authenticator">${v.authenticators?.has(u.name) ? 'on' : '<span class="muted">not set up</span>'}</td>
   <td data-l="Cloud saves">${cloud(u.name)}</td>
   <td><div class="actions">
     <form method="post" class="inline">
@@ -44,9 +43,9 @@ export function adminPage(v: AdminView): string {
       <button class="ghost">Reset password</button>
     </form>
     ${
-      u.email
-        ? `<form method="post" class="inline"><input type="hidden" name="action" value="clear-email"><input type="hidden" name="username" value="${esc(u.name)}">
-      <button class="ghost" title="For someone who lost access to their email. Signs them out; they verify a new address at their next sign-in.">Remove email</button></form>`
+      v.authenticators?.has(u.name)
+        ? `<form method="post" class="inline"><input type="hidden" name="action" value="reset-authenticator"><input type="hidden" name="username" value="${esc(u.name)}">
+      <button class="ghost" title="For someone who lost their phone and backup codes. Signs them out; they set up a new app at their next sign-in.">Reset authenticator</button></form>`
         : ''
     }
     <form method="post" class="inline">
@@ -86,14 +85,8 @@ code{font:14px "Courier Prime","Courier New",monospace;background:color-mix(in s
 <nav><a href="/">Back to my scripts</a><a href="/logout">Sign out</a></nav></header>
 <main>
 <h1>Accounts</h1>
-<p class="lede">Make accounts for other people. They can sign in and write, but they can't see this page or anyone else's scripts. You're signed in as <b>${esc(v.admin)}</b> (admin).</p>
+<p class="lede">Make accounts for other people. They can sign in and write, but they can't see this page or anyone else's scripts. Everyone sets up an authenticator app at their first sign-in. You're signed in as <b>${esc(v.admin)}</b> (admin).</p>
 ${v.notice ? `<div class="notice ${v.notice.kind}">${v.notice.html}</div>` : ''}
-<section class="card"><h2>Sign-in codes by email: ${v.codesMissing.length ? 'off' : 'on'}</h2>
-<p class="muted" style="margin:0;font-size:14px">${
-    v.codesMissing.length
-      ? `Sign-in needs only a password until this is set up. Still missing in Cloudflare: ${v.codesMissing.map((m) => `<code>${m}</code>`).join(', ')}.`
-      : `Everyone needs a verified email and a code to sign in. Yours go to <b>${esc(v.adminEmail ?? '')}</b>.`
-  }</p></section>
 ${
   v.kvMissing
     ? `<div class="notice err">Account storage isn't connected yet. In Cloudflare, add a KV namespace binding named <code>USERS</code> to this Worker, then reload.</div>`
@@ -108,7 +101,7 @@ ${
 ${v.usage ? `<p class="muted" style="margin:-6px 0 12px;font-size:13px">Each person can keep up to 25 scripts (25 MB) on the site. Your own cloud saves: ${mine && mine.scripts ? `${mine.scripts} scripts, ${size(mine.bytes)}` : 'none yet'}.</p>` : ''}
 ${
   v.users.length
-    ? `<table><thead><tr><th>Username</th><th>Created</th><th>Last sign-in</th><th>Email</th><th>Cloud saves</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+    ? `<table><thead><tr><th>Username</th><th>Created</th><th>Last sign-in</th><th>Authenticator</th><th>Cloud saves</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
     : '<p class="empty">No accounts yet. Create one above.</p>'
 }
 </section>`
