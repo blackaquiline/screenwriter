@@ -10,9 +10,8 @@
  *   AUTH_PASSWORD  the admin password
  * Changing either one signs the admin out everywhere.
  *
- * Emailed sign-in codes (security.ts) turn on when these are set too:
- *   RESEND_API_KEY the key for resend.com, which sends the emails
- *   ADMIN_EMAIL    where the admin's codes go
+ * Everyone also needs a code from an authenticator app (security.ts), which
+ * they set up at their first sign-in. This needs no settings.
  *
  * Other accounts are created by the admin at /admin and stored in the USERS KV
  * namespace (see users.ts). They can write but can't open /admin. They can
@@ -27,8 +26,12 @@ import { deleteUserScripts, handleCloud, renameUserScripts, usageByUser, type D1
 import { deleteUserDictionary, handleDictionary, renameUserDictionary } from './dictionary'
 import { handleThesaurus } from './thesaurus'
 import { handleWordHippo } from './wordhippo'
-import { cleanEmail, emailCodesOn, getChallenge, maskEmail, missingForCodes, passwordTry, PENDING_SECONDS, safeEqual, sendCode, sendMail, sign, startChallenge, redeemCode, waitText, type Challenge, type SecurityEnv } from './security'
-import { USERNAME_RE, checkPassword, deleteUser, getUser, listUsers, nameUnavailable, renameUser, setEmail, setPassword, suggestPassword, type KV, type UserRecord } from './users'
+import {
+  ADMIN_KEY, authenticatorUsers, backupCodesLeft, checkCode, checkNewCode, codesOn, copyAuthenticator, endStep, forgetDevices, getStep, hasAuthenticator, isTrusted, newBackupCodes, passwordTry,
+  PENDING_SECONDS, removeAuthenticator, safeEqual, saveAuthenticator, sign, startStep, stepTry, TRUST_DAYS, trustDevice, trustedDevices, waitText, type Owner, type SecurityEnv, type Step,
+} from './security'
+import { qrSvg } from './qr'
+import { USERNAME_RE, checkPassword, deleteUser, getUser, listUsers, nameUnavailable, renameUser, setPassword, signOutUser, suggestPassword, type KV, type UserRecord } from './users'
 
 interface Env extends SecurityEnv {
   ASSETS: { fetch: (req: Request) => Promise<Response> }
@@ -39,7 +42,7 @@ interface Env extends SecurityEnv {
 interface Session {
   name: string
   admin: boolean
-  /** Signed in with an emailed code as well as the password. */
+  /** Signed in with an authenticator code as well as the password. */
   mfa: boolean
 }
 
@@ -52,8 +55,10 @@ const COOKIE = 'sw_session'
 const ME_COOKIE = 'sw_me'
 const SESSION_DAYS = 30
 const ADMIN_VER = 'admin-'
-/** Holds the check between a correct password and the emailed code. */
+/** Holds the check between a correct password and the code. */
 const PENDING_COOKIE = 'sw_pending'
+/** Marks a browser someone chose to trust. Stays after signing out. */
+const DEVICE_COOKIE = 'sw_device'
 
 /** The admin's session marker. It changes with the admin username or password, which signs the admin out. */
 const adminVer = async (env: Env) => ADMIN_VER + (await sign(env, 'admin', `${env.AUTH_USER}\u0000${env.AUTH_PASSWORD}`))
@@ -85,8 +90,8 @@ async function getSession(env: Env, cookieHeader: string | null): Promise<Sessio
   const name = parts.join('.')
   if (!name || Number(exp) < Date.now()) return null
   if (!(await safeEqual(sig, await sign(env, 'session', `${name}.${exp}.${ver}.${mfa}`)))) return null
-  // Once emailed codes are on, sign-ins made without one no longer count.
-  if (mfa !== '1' && emailCodesOn(env)) return null
+  // Sign-ins made without a code don't count where codes are on.
+  if (mfa !== '1' && codesOn(env)) return null
   if (ver.startsWith(ADMIN_VER)) return name === env.AUTH_USER && (await safeEqual(ver, await adminVer(env))) ? { name, admin: true, mfa: mfa === '1' } : null
   // Another account: it must still exist and not have had its password reset since.
   if (!env.USERS) return null
@@ -104,6 +109,8 @@ function signInHeaders(sessionValue: string, s: Pick<Session, 'name' | 'admin'>,
 }
 
 const pendingCookie = (token: string, seconds = PENDING_SECONDS) => `${PENDING_COOKIE}=${token}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`
+
+const deviceCookie = (token: string) => `${DEVICE_COOKIE}=${token}; Path=/; Max-Age=${TRUST_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`
 
 /** True for forms posted from another site. */
 const fromElsewhere = (request: Request) => {
@@ -135,7 +142,11 @@ label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:14p
 input{width:100%;font:16px/1.3 inherit;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--ink);outline:none}input:focus{border-color:var(--accent)}
 button{width:100%;margin-top:22px;height:44px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:600 15px inherit;cursor:pointer}
 .alt{display:block;text-align:center;margin-top:14px;font-size:13px;color:var(--muted);text-decoration:none}.alt:hover{color:var(--accent)}button.alt{width:100%;height:auto;margin-top:14px;padding:0;background:none;font-weight:400;font-size:13px;color:var(--muted)}
-#code{font:600 24px/1.2 "Courier Prime","Courier New",monospace;letter-spacing:.3em;text-align:center}.ok{background:#2f9e6424;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:6px}
+#code{font:600 24px/1.2 "Courier Prime","Courier New",monospace;letter-spacing:.3em;text-align:center}.qr{display:block;width:200px;height:200px;margin:0 auto 14px;background:#fff;border-radius:10px;padding:10px}.qr svg{display:block;width:100%;height:100%}
+.check{display:flex;gap:9px;align-items:flex-start;margin:16px 0 0;font-size:14px;font-weight:500;color:var(--ink);cursor:pointer}.check input{width:16px;height:16px;margin:3px 0 0;flex:none;accent-color:var(--accent)}.check small{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.steps{margin:0 0 16px;padding-left:18px;font-size:13px;color:var(--muted)}.steps li{margin:4px 0}.key{font:14px/1.6 "Courier Prime","Courier New",monospace;color:var(--ink);overflow-wrap:anywhere;user-select:all}
+details{font-size:13px;color:var(--muted);margin-bottom:6px}summary{cursor:pointer}.codes{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;margin:0;padding:14px 18px;border:1px solid var(--line);border-radius:9px;list-style:none;font:16px/1.4 "Courier Prime","Courier New",monospace;text-align:center}
+a.go{display:grid;place-items:center;width:100%;margin-top:14px;height:44px;border-radius:9px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none}button.plain{background:none;border:1px solid var(--line);color:var(--ink);margin-top:14px}
 .note{text-align:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 .err{background:#e5484d1a;color:#e5484d;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:6px}
 </style></head><body>
@@ -159,28 +170,56 @@ ${errorBox(error)}
   )
 }
 
-/** Step two of signing in (or of changing an email): the code, or first the address to send it to. */
-function verifyPage(c: Challenge, opts: { error?: string; notice?: string; typed?: string; askEmail?: boolean } = {}): string {
-  const back = c.purpose === 'email' ? '<a class="alt" href="/account">← Back to account settings</a>' : '<a class="alt" href="/login">← Sign in as someone else</a>'
-  if (c.purpose === 'enroll' && (!c.email || opts.askEmail))
+const TRUST_BOX = `<label class="check"><input type="checkbox" name="trust" value="1"> <span>Trust this device for ${TRUST_DAYS} days<small>You'll only need your password here. Don't use this on a shared computer.</small></span></label>`
+
+/** Step two of signing in: a code, or first adding an authenticator. */
+function stepPage(c: Step, name: string, error = ''): string {
+  const back = c.purpose === 'move' ? '<a class="alt" href="/account">← Back to account settings</a>' : '<a class="alt" href="/login">← Sign in as someone else</a>'
+  if (c.purpose === 'login')
     return cardPage(
-      'Add your email',
-      `<form method="post" action="/verify"><input type="hidden" name="action" value="address">
-<h1>Add your email</h1><p>Every account needs a verified email. From now on, each sign-in sends a code there.</p>
-${errorBox(opts.error ?? '')}
-<label for="e">Email address</label><input id="e" name="email" type="email" autocomplete="email" autofocus required value="${esc(opts.typed ?? '')}">
-<button type="submit">Send me a code</button>${back}</form>`,
+      'Enter your code',
+      `<form method="post" action="/verify">
+<h1>Enter your code</h1><p>Open your authenticator app and enter the 6-digit code for <b>WP Screenwriter</b>.</p>
+${errorBox(error)}
+<label for="code">Code</label><input id="code" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="12" autofocus required>
+${TRUST_BOX}
+<button type="submit">Continue</button>
+<div class="note">Lost your phone? Enter one of your backup codes instead. No backup codes either? ${name === '' ? 'Change <code>AUTH_PASSWORD</code> in Cloudflare and redeploy, then set up a new app here.' : 'Ask the admin to reset your authenticator.'}</div>
+${back}</form>`,
     )
-  const to = c.email ? esc(c.purpose === 'login' ? maskEmail(c.email) : c.email) : 'your email'
+  const label = encodeURIComponent(`WP Screenwriter:${name || 'admin'}`)
+  const uri = `otpauth://totp/${label}?secret=${c.secret}&issuer=WP%20Screenwriter&algorithm=SHA1&digits=6&period=30`
   return cardPage(
-    'Enter your code',
-    `<form method="post" action="/verify"><input type="hidden" name="action" value="code">
-<h1>Check your email</h1><p>Enter the 6-digit code sent to <b>${to}</b>. It works for 10 minutes. If you don't see it, look in spam.</p>
-${errorBox(opts.error ?? '')}${opts.notice ? `<div class="ok" role="status">${opts.notice}</div>` : ''}
-<label for="code">Code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" title="The 6 digits from the email" autofocus required>
-<button type="submit">Continue</button></form>
-<form method="post" action="/verify"><input type="hidden" name="action" value="resend"><button class="alt">Send a new code</button></form>
-${c.purpose === 'enroll' ? '<form method="post" action="/verify"><input type="hidden" name="action" value="change"><button class="alt">Use a different email</button></form>' : ''}${back}`,
+    'Set up your authenticator',
+    `<form method="post" action="/verify">
+<h1>${c.purpose === 'move' ? 'Set up your new phone' : 'Add an authenticator'}</h1><p>${c.purpose === 'move' ? 'Your old one keeps working until you finish here.' : 'Signing in now takes your password and a code from an app on your phone. You set this up once.'}</p>
+<ol class="steps"><li>On your phone, open an authenticator app, such as Google Authenticator, Microsoft Authenticator or your password manager.</li><li>Choose to add an account, and scan this.</li><li>Enter the 6-digit code it shows.</li></ol>
+<div class="qr" role="img" aria-label="QR code to scan with your authenticator app">${qrSvg(uri)}</div>
+<details><summary>Can't scan it?</summary><p style="margin:8px 0 0">On this phone, <a href="${esc(uri)}">open it in your app</a>. Or type this key into the app:<br><span class="key">${c.secret!.replace(/(.{4})(?=.)/g, '$1 ')}</span></p></details>
+${errorBox(error)}
+<label for="code">Code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" title="The 6 digits from the app" required>
+${c.purpose === 'move' ? '' : TRUST_BOX}
+<button type="submit">Continue</button>${back}</form>`,
+  )
+}
+
+/** Shows new backup codes, the only time they can be seen. */
+function backupPage(codes: string[], next: string): string {
+  return cardPage(
+    'Save your backup codes',
+    `<h1>Save your backup codes</h1><p>If you lose your phone, each of these signs you in once in place of the app's code. Keep them somewhere safe, but not only on that phone. They won't be shown again.</p>
+<ul class="codes" id="codes">${codes.map((c) => `<li>${c}</li>`).join('')}</ul>
+<button class="plain" id="save" type="button">Download as a text file</button>
+<a class="go" href="${next}">I saved them, continue</a>
+<script>
+document.getElementById('save').onclick = function () {
+  var text = 'WP Screenwriter backup codes\\nEach one works once.\\n\\n' + Array.from(document.querySelectorAll('#codes li'), function (l) { return l.textContent }).join('\\n') + '\\n'
+  var a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
+  a.download = 'wp-screenwriter-backup-codes.txt'
+  a.click()
+}
+</script>`,
   )
 }
 
@@ -223,14 +262,19 @@ async function handle(request: Request, env: Env, url: URL): Promise<Response> {
       if (fromElsewhere(request)) return html('Forbidden', 403)
       const s = await getSession(env, request.headers.get('cookie'))
       const form = await request.formData()
-      if (s && form.get('remove') === '1') return new Response(removeFilesPage(s), { headers: h })
+      if (s && form.get('remove') === '1') {
+        // For shared computers, so this one stops being trusted too.
+        const device = readCookie(request.headers.get('cookie'), DEVICE_COOKIE)
+        if (device && codesOn(env)) await forgetDevices(env, s.admin ? ADMIN_KEY : s.name, device)
+        return new Response(removeFilesPage(s), { headers: h })
+      }
     }
     h.set('location', '/login')
     return new Response(null, { status: 303, headers: h })
   }
 
   if (url.pathname === '/login') {
-    const codes = emailCodesOn(env)
+    const codes = codesOn(env)
     if (request.method === 'POST') {
       if (fromElsewhere(request)) return html('Forbidden', 403)
       const form = await request.formData()
@@ -242,7 +286,7 @@ async function handle(request: Request, env: Env, url: URL): Promise<Response> {
       const rec = !admin && env.USERS && USERNAME_RE.test(user) ? await getUser(env.USERS, user) : null
       if (admin || (rec && (await checkPassword(rec, pass)))) {
         await attempt.ok()
-        if (codes) return startCodeStep(env, admin ? { name: env.AUTH_USER, ver: await adminVer(env), email: env.ADMIN_EMAIL } : rec!)
+        if (codes) return startSecondStep(request, env, admin ? null : rec)
         return finishSignIn(env, admin ? null : rec, false)
       }
       await slowDown()
@@ -318,67 +362,70 @@ async function finishSignIn(env: Env, rec: UserRecord | null, mfa: boolean): Pro
 
 const toVerify = (token: string) => new Response(null, { status: 303, headers: { location: '/verify', 'set-cookie': pendingCookie(token) } })
 
-/** The password was right: email a code, or ask for an address first if the account has none. */
-async function startCodeStep(env: Env, who: { name: string; ver: string; email?: string }): Promise<Response> {
-  const token = await startChallenge(env, { user: who.name, ver: who.ver, purpose: who.email ? 'login' : 'enroll' })
-  if (who.email) {
-    const c = (await getChallenge(env, token))!
-    const error = await sendCode(env, c, who.email)
-    if (error) return html(verifyPage({ ...c, email: who.email }, { error }), 502, { 'set-cookie': pendingCookie(token) })
-  }
-  return toVerify(token)
+/** Whose authenticator to use. rec is null for the admin. */
+const ownerOf = async (env: Env, rec: UserRecord | null): Promise<Owner> => (rec ? { key: rec.name, bound: '' } : { key: ADMIN_KEY, bound: await adminVer(env) })
+
+/** The password was right: let a trusted device in, ask for a code, or set up an authenticator if there isn't one. */
+async function startSecondStep(request: Request, env: Env, rec: UserRecord | null): Promise<Response> {
+  const owner = await ownerOf(env, rec)
+  const ver = rec ? rec.ver : owner.bound
+  const purpose = (await hasAuthenticator(env, owner)) ? 'login' : 'setup'
+  if (purpose === 'login' && (await isTrusted(env, owner.key, ver, readCookie(request.headers.get('cookie'), DEVICE_COOKIE)))) return finishSignIn(env, rec, true)
+  return toVerify(await startStep(env, { user: owner.key, ver, purpose }))
 }
 
 /** Step two at /verify. */
 async function handleVerify(request: Request, env: Env): Promise<Response> {
   const cookies = request.headers.get('cookie')
-  const token = readCookie(cookies, PENDING_COOKIE)
-  const c = await getChallenge(env, token)
-  if (!c || !emailCodesOn(env)) {
-    return html(loginPage(request.method === 'POST' ? 'That took too long, so the code no longer works. Sign in again.' : '', emailCodesOn(env)), request.method === 'POST' ? 400 : 200, { 'set-cookie': pendingCookie('', 0) })
-  }
-  if (request.method !== 'POST') return html(verifyPage(c))
+  const c = await getStep(env, readCookie(cookies, PENDING_COOKIE))
+  const startOver = (error: string, status = 400) => html(loginPage(error, codesOn(env)), status, { 'set-cookie': pendingCookie('', 0) })
+  if (!c) return request.method === 'POST' ? startOver('That took too long. Sign in again.') : startOver('', 200)
+  const admin = c.user === ADMIN_KEY
+  const rec = admin ? null : env.USERS ? await getUser(env.USERS, c.user) : null
+  // The password must still be the one this began with.
+  if (admin ? !(await safeEqual(c.ver, await adminVer(env))) : rec?.ver !== c.ver) return startOver('Your account changed. Sign in again.')
+  const page = (error = '', status = 200) => html(stepPage(c, admin ? '' : c.user, error), status)
+  if (request.method !== 'POST') return page()
   if (fromElsewhere(request)) return html('Forbidden', 403)
+
+  const owner = await ownerOf(env, rec)
   const form = await request.formData()
-  const action = String(form.get('action') ?? '')
-
-  if (action === 'change' && c.purpose === 'enroll') return html(verifyPage(c, { askEmail: true }))
-  if (action === 'address' && c.purpose === 'enroll') {
-    const email = cleanEmail(form.get('email'))
-    if (!email) return html(verifyPage(c, { askEmail: true, error: "That doesn't look like an email address.", typed: String(form.get('email') ?? '') }), 400)
-    const error = await sendCode(env, c, email)
-    return error ? html(verifyPage(c, { askEmail: true, error, typed: email }), 502) : toVerify(token!)
+  const typed = String(form.get('code') ?? '').slice(0, 40)
+  const signIn = async () => {
+    const res = await finishSignIn(env, rec, true)
+    if (form.get('trust') === '1') res.headers.append('set-cookie', deviceCookie(await trustDevice(env, c.user, c.ver, readCookie(cookies, DEVICE_COOKIE))))
+    return res
   }
-  if (action === 'resend' && c.email) {
-    const error = await sendCode(env, c, c.email)
-    return html(verifyPage(c, error ? { error } : { notice: 'A new code is on its way. Older codes no longer work.' }), error ? 502 : 200)
-  }
-  if (action !== 'code') return html(verifyPage(c, { error: 'Something went wrong. Try again.' }), 400)
-
-  const done = await redeemCode(env, token, String(form.get('code') ?? ''))
-  if (!done?.email) {
-    await slowDown()
-    return html(verifyPage(c, { error: "That code isn't right, or it was tried too many times. Check the newest email, or send a new code." }), 401)
-  }
-  if (done.ver.startsWith(ADMIN_VER)) {
-    // Still the same admin password as when this sign-in started?
-    if (!(await safeEqual(done.ver, await adminVer(env)))) return Response.redirect(new URL('/login', request.url).toString(), 303)
-    return finishSignIn(env, null, true)
-  }
-  let rec = env.USERS ? await getUser(env.USERS, done.user) : null
-  if (!rec || rec.ver !== done.ver) return Response.redirect(new URL('/login', request.url).toString(), 303)
-  if (done.purpose === 'email') {
-    // Changing the address also needs the session that asked for it.
+  if (c.purpose === 'move') {
+    // Switching phones also needs the session that asked for it.
     const session = await getSession(env, cookies)
-    if (!session || session.name !== rec.name) return Response.redirect(new URL('/login', request.url).toString(), 303)
-    const old = rec.email
-    await setEmail(env.USERS!, rec, done.email)
-    if (old && old.toLowerCase() !== done.email.toLowerCase())
-      await sendMail(env, old, 'Your WP Screenwriter email was changed', [`Sign-in codes for ${rec.name} now go to ${maskEmail(done.email)}.`, "If this wasn't you, contact the site's admin right away."])
-    return new Response(null, { status: 303, headers: { location: '/account?done=email', 'set-cookie': pendingCookie('', 0) } })
+    if (!session || session.admin !== admin || (!admin && session.name !== c.user)) return startOver('Sign in again.')
   }
-  if (done.purpose === 'enroll') rec = { ...rec, email: done.email } // saved by finishSignIn
-  return finishSignIn(env, rec, true)
+  if (c.purpose === 'login') {
+    if (!(await stepTry(env, c))) return startOver('Too many wrong codes. Sign in again.')
+    const { ok, waitMs } = await checkCode(env, owner, typed)
+    if (waitMs) return page(waitText(waitMs), 429)
+    if (!ok) {
+      await slowDown()
+      return page("That code isn't right, or it was already used. Wait for the app to show a new one, then try again.", 401)
+    }
+    return (await endStep(env, c)) ? signIn() : startOver('Sign in again.')
+  }
+
+  const step = await checkNewCode(c, typed)
+  if (!step) return page("That code doesn't match. Check that you scanned this QR code and that your phone sets its time automatically, then enter the newest code.", 401)
+  if (!(await endStep(env, c)) || !(await saveAuthenticator(env, owner, c, step))) return startOver('An authenticator is already set up for this account. Sign in again to use it.')
+  const codes = await newBackupCodes(env, owner)
+  if (c.purpose === 'move') {
+    await forgetDevices(env, c.user)
+    return html(backupPage(codes, '/account?done=move'), 200, { 'set-cookie': pendingCookie('', 0) })
+  }
+  const { headers } = await signIn()
+  headers.delete('location')
+  headers.set('content-type', 'text/html; charset=utf-8')
+  headers.set('cache-control', 'no-store')
+  headers.set('x-frame-options', 'DENY')
+  return new Response(backupPage(codes, '/'), { headers })
 }
 
 /**
@@ -462,11 +509,12 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
         await setPassword(kv, name, password, existing)
         notice = { kind: 'ok', html: `New password for <b>${esc(name)}</b>: <code>${esc(password)}</code>. They've been signed out everywhere.` }
       }
-    } else if (action === 'clear-email') {
+    } else if (action === 'reset-authenticator') {
       if (!existing) notice = { kind: 'err', html: `No account called <b>${esc(name)}</b>.` }
-      else {
-        await setEmail(kv, existing, undefined)
-        notice = { kind: 'ok', html: `Removed the email for <b>${esc(name)}</b>. They've been signed out, and will add and verify a new one at their next sign-in.` }
+      else if (env.CLOUD) {
+        await removeAuthenticator(env.CLOUD, name)
+        await signOutUser(kv, existing)
+        notice = { kind: 'ok', html: `Reset the authenticator for <b>${esc(name)}</b>. They've been signed out, and will set up a new one at their next sign-in.` }
       }
     } else if (action === 'confirm-delete') {
       // Step 1: show what will be deleted and ask the admin to type the username.
@@ -481,7 +529,7 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
         notice = { kind: 'err', html: `The username you typed doesn't match <b>${esc(name)}</b>. Nothing was deleted.` }
       } else {
         // Scripts first, so a failure leaves the account in place and the admin can retry.
-        if (env.CLOUD) await Promise.all([deleteUserScripts(env.CLOUD, name), deleteUserDictionary(env.CLOUD, name)])
+        if (env.CLOUD) await Promise.all([deleteUserScripts(env.CLOUD, name), deleteUserDictionary(env.CLOUD, name), removeAuthenticator(env.CLOUD, name)])
         await deleteUser(kv, existing)
         deleted = name
         notice = { kind: 'ok', html: `Deleted <b>${esc(name)}</b>${env.CLOUD ? ' and their cloud scripts' : ''}. They've been signed out.` }
@@ -493,62 +541,76 @@ async function handleAdmin(request: Request, env: Env, session: Session): Promis
   // KV listings can lag a few seconds behind a delete, so leave out the account just deleted.
   const users = kv ? (await listUsers(kv)).filter((u) => u.name !== deleted) : []
   const usage = env.CLOUD ? await usageByUser(env.CLOUD).catch(() => undefined) : undefined
-  return html(adminPage({ admin: session.name, users, usage, suggested: suggestPassword(), notice, kvMissing: !kv, confirmDelete, codesMissing: missingForCodes(env), adminEmail: env.ADMIN_EMAIL }), status)
+  return html(adminPage({ admin: session.name, users, usage, suggested: suggestPassword(), notice, kvMissing: !kv, confirmDelete, authenticators: env.CLOUD ? await authenticatorUsers(env.CLOUD) : undefined }), status)
 }
 
 const ACCOUNT_DONE: Record<string, string> = {
   rename: 'Your username is changed. Use it the next time you sign in.',
   password: 'Your password is changed. You stay signed in here; other computers and browsers need the new password.',
-  email: 'Your new email is verified. Sign-in codes go there from now on.',
+  move: 'Your new authenticator is set up. The old one no longer works, and no devices are trusted.',
+  forget: 'No devices are trusted now. Each one needs a code at its next sign-in.',
 }
 
 async function handleAccount(request: Request, env: Env, session: Session): Promise<Response> {
   const kv = env.USERS
   const url = new URL(request.url)
-  const view: AccountView = { name: session.name, admin: session.admin, kvMissing: !kv, codesOn: emailCodesOn(env), email: session.admin ? env.ADMIN_EMAIL : undefined }
+  const view: AccountView = { name: session.name, admin: session.admin, kvMissing: !kv }
   const done = url.searchParams.get('done') ?? ''
   if (ACCOUNT_DONE[done]) {
     view.notice = { kind: 'ok', html: ACCOUNT_DONE[done] }
-    view.form = done as AccountView['form']
+    view.form = (done === 'move' || done === 'forget' ? 'authenticator' : done) as AccountView['form']
   }
-  if (session.admin || !kv) return html(accountPage(view))
-  const rec = await getUser(kv, session.name)
-  if (!rec) return Response.redirect(new URL('/login', url).toString(), 303)
-  view.email = rec.email
-  if (request.method !== 'POST') return html(accountPage(view))
+  const rec = session.admin || !kv ? null : await getUser(kv, session.name)
+  if (!session.admin && kv && !rec) return Response.redirect(new URL('/login', url).toString(), 303)
+  const owner = await ownerOf(env, rec)
+  if (codesOn(env) && (session.admin || rec)) {
+    view.backupsLeft = await backupCodesLeft(env, owner)
+    view.trusted = await trustedDevices(env, owner.key, rec ? rec.ver : owner.bound)
+  }
+  if (request.method !== 'POST' || (!session.admin && !rec)) return html(accountPage(view))
 
   // Only accept forms posted from this site.
-  const origin = request.headers.get('origin')
-  if (origin && origin !== url.origin) return html('Forbidden', 403)
+  if (fromElsewhere(request)) return html('Forbidden', 403)
   const form = await request.formData()
   const action = String(form.get('action') ?? '')
   const current = String(form.get('current') ?? '')
   const fail = (form: AccountView['form'], msg: string, extra: Partial<AccountView> = {}) =>
     html(accountPage({ ...view, ...extra, form, notice: { kind: 'err', html: msg } }), 400)
 
-  const signedIn = async (r: UserRecord, done: string) => {
-    const s = { name: r.name, admin: false }
-    return new Response(null, { status: 303, headers: signInHeaders(await makeSession(env, r.name, r.ver, session.mfa), s, r.formerNames, `/account?done=${done}`) })
+  // Only makes things safer, so it doesn't ask for the password.
+  if (action === 'forget' && codesOn(env)) {
+    await forgetDevices(env, owner.key)
+    return new Response(null, { status: 303, headers: { location: '/account?done=forget' } })
   }
 
+  const forCodes = (action === 'backup' || action === 'move') && codesOn(env)
+  if (!forCodes && (!rec || (action !== 'rename' && action !== 'password'))) return fail('authenticator', 'Unknown action.')
+  const section = forCodes ? 'authenticator' : (action as 'rename' | 'password')
+  const typed: Partial<AccountView> = { typedName: action === 'rename' ? String(form.get('username') ?? '') : undefined }
   // Every change here needs the current password, with the same limit on guesses as signing in.
-  if (action !== 'rename' && action !== 'password' && action !== 'email') return fail('rename', 'Unknown action.')
-  const attempt = await passwordTry(env, request, rec.name)
-  const typed: Partial<AccountView> = { typedName: action === 'rename' ? String(form.get('username') ?? '') : undefined, typedEmail: action === 'email' ? String(form.get('email') ?? '') : undefined }
-  if (attempt.waitMs) return fail(action, waitText(attempt.waitMs), typed)
-  if (!(await checkPassword(rec, current))) {
+  const attempt = await passwordTry(env, request, session.name.toLowerCase())
+  if (attempt.waitMs) return fail(section, waitText(attempt.waitMs), typed)
+  if (!(rec ? await checkPassword(rec, current) : await safeEqual(current, env.AUTH_PASSWORD!))) {
     await slowDown()
-    return fail(action, "That isn't your current password.", typed)
+    return fail(section, "That isn't your current password.", typed)
   }
   await attempt.ok()
 
-  if (action === 'email') {
-    if (!emailCodesOn(env)) return fail('email', "This site can't send email yet, so an address can't be verified.")
-    const email = cleanEmail(form.get('email'))
-    if (!email) return fail('email', "That doesn't look like an email address.", typed)
-    const token = await startChallenge(env, { user: rec.name, ver: rec.ver, purpose: 'email' })
-    const error = await sendCode(env, (await getChallenge(env, token))!, email)
-    return error ? fail('email', error, typed) : toVerify(token)
+  if (forCodes) {
+    const { ok, waitMs } = await checkCode(env, owner, String(form.get('code') ?? '').slice(0, 40))
+    if (waitMs) return fail(section, waitText(waitMs))
+    if (!ok) {
+      await slowDown()
+      return fail(section, "That code isn't right, or it was already used. Wait for the app to show a new one, then try again.")
+    }
+    if (action === 'backup') return html(backupPage(await newBackupCodes(env, owner), '/account'))
+    return toVerify(await startStep(env, { user: owner.key, ver: rec ? rec.ver : owner.bound, purpose: 'move' }))
+  }
+  if (!rec || !kv) return html(accountPage(view)) // only accounts get this far
+
+  const signedIn = async (r: UserRecord, done: string) => {
+    const s = { name: r.name, admin: false }
+    return new Response(null, { status: 303, headers: signInHeaders(await makeSession(env, r.name, r.ver, session.mfa), s, r.formerNames, `/account?done=${done}`) })
   }
 
   if (action === 'rename') {
@@ -559,8 +621,10 @@ async function handleAccount(request: Request, env: Env, session: Session): Prom
     const why = own && USERNAME_RE.test(name) ? null : await nameUnavailable(kv, name, env.AUTH_USER!)
     if (why) return fail('rename', why, { typedName: name })
     // Cloud scripts and dictionary first, so a failure leaves the account as it was.
-    if (env.CLOUD) await Promise.all([renameUserScripts(env.CLOUD, rec.name, name), renameUserDictionary(env.CLOUD, rec.name, name)])
-    return signedIn(await renameUser(kv, rec, name), 'rename')
+    if (env.CLOUD) await Promise.all([renameUserScripts(env.CLOUD, rec.name, name), renameUserDictionary(env.CLOUD, rec.name, name), copyAuthenticator(env.CLOUD, rec.name, name)])
+    const renamed = await renameUser(kv, rec, name)
+    if (env.CLOUD) await removeAuthenticator(env.CLOUD, rec.name)
+    return signedIn(renamed, 'rename')
   }
 
   const password = String(form.get('password') ?? '')

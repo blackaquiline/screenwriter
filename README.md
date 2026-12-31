@@ -23,7 +23,7 @@ To serve the app at a subdomain whose DNS stays with another host (for example `
 ## Accounts
 
 - The admin account is set by the Cloudflare secrets `AUTH_USER` and `AUTH_PASSWORD`.
-- The admin can create, reset and delete other accounts at `/admin` (Tools > Manage accounts). They are stored in the `USERS` KV namespace with their verified email and PBKDF2 password hashes. Wrangler creates that namespace on the first deploy.
+- The admin can create, reset and delete other accounts at `/admin` (Tools > Manage accounts). They are stored in the `USERS` KV namespace with PBKDF2 password hashes. Wrangler creates that namespace on the first deploy.
 - Anyone signed in to one of those accounts can change their own username and password at `/account` (Tools > Account settings). Both need their current password. A new username takes their cloud scripts, dictionary and browser scripts along, and their old username stays reserved so nobody else can take it. The admin's own sign-in stays in the Cloudflare secrets.
 - Other accounts can write but can't open `/admin`. Each person's scripts are kept in their own browser storage space.
 - The free version at `/write` needs no account.
@@ -31,17 +31,15 @@ To serve the app at a subdomain whose DNS stays with another host (for example `
 - Login cookies are signed with a random key the site makes on first use and keeps in the `CLOUD` database. Deleting the `signing_key` row in `auth_settings` and redeploying signs everybody out.
 - Tools > Sign out and remove my files (for shared computers) saves to the site, signs out, then erases that person's files and draft snapshots from the browser.
 
-### Sign-in codes by email
+### Authenticator codes
 
-With these on, everyone needs a verified email, and each sign-in needs a 6-digit code sent to it. People without an email yet add one at their next sign-in. They can change it at `/account`; the admin can remove a lost one at `/admin`.
+Signing in takes the password and a 6-digit code from an authenticator app (standard TOTP). There is nothing to configure: codes are on wherever the `CLOUD` database is bound, and people without an authenticator set one up at their next sign-in by scanning a QR code.
 
-Codes turn on when both of these are set (Settings > Variables and Secrets, then redeploy), and `CLOUD` is bound:
-
-- `RESEND_API_KEY` (secret): a sending-only key from [resend.com](https://resend.com)
-- `ADMIN_EMAIL`: where the admin's codes go
-- `MAIL_FROM` (optional): the sender, `WP Screenwriter <codes@signin.workingprint.com>` if not set. Its domain must be verified in Resend.
-
-`/admin` shows whether codes are on and what is missing. Turning them on ends every sign-in made without a code. If email ever stops working, nobody can sign in with a password alone; delete `RESEND_API_KEY` and redeploy to turn codes off.
+- Setup shows ten backup codes, once. Each works one time in place of the app.
+- At `/account`, people can switch to a new phone or get new backup codes (password and a code needed).
+- "Trust this device" on the code page skips the code (never the password) in that browser for 90 days. It ends early when the password or authenticator changes, with "Stop trusting all devices" at `/account`, or for that browser with Sign out and remove my files.
+- Someone who lost both: the admin resets their authenticator at `/admin`.
+- Admin who lost both: change `AUTH_PASSWORD` in Cloudflare and redeploy. The admin authenticator only counts with the password it was set up with, so the next sign-in sets up a new one. This also happens after any routine change of that password.
 
 `npm run test:auth` checks all of this against a local copy of the worker.
 
