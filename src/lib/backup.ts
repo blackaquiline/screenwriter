@@ -2,8 +2,8 @@ import { withTitle } from './document'
 import { buildDocumentFile, buildScriptFile } from './exportFiles'
 import * as drive from './gdrive'
 import { placeOfFile, readLibrary, restorePlace } from './library'
-import { chainOf, childrenOf, type Library } from './libraryModel'
-import { isDeletedFile, listFiles, loadScript, newId, normalizeScript, saveOtherScript } from './storage'
+import { canonical, chainOf, childrenOf, type Library } from './libraryModel'
+import { FREE_MODE, isDeletedFile, listFiles, loadScript, newId, normalizeScript, saveOtherScript } from './storage'
 import type { Script } from './types'
 
 /** Google Drive backups of whole files, in Drive folders that match the person's projects and folders. */
@@ -15,7 +15,7 @@ async function send(tree: drive.Tree, folder: string, lib: Library, s: Script): 
   const chain = chainFor(lib, s.id)
   // The projects and folders go along, so a restored copy can bring back ones that aren't there any more.
   const json = JSON.stringify({ app: 'screenwriter', version: 1, script: s, place: chain.at(-1)?.id, containers: Object.fromEntries(chain.map(({ id, ...c }) => [id, c])) })
-  return drive.backup(tree, folder, s.titlePage.title, json, copy, s.drive ?? {})
+  return { ...(await drive.backup(tree, folder, s.titlePage.title, json, copy, s.drive ?? {})), sig: contentSig(s) }
 }
 
 let running = false
@@ -30,21 +30,48 @@ async function alone<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Keeps a file's new Drive ids. */
-export type SaveIds = (id: string, ids: drive.DriveIds) => void
+/** The file open in an editor: its latest typing, and the way to change it without the editor overwriting that. */
+interface OpenFile {
+  getCurrent: () => Script
+  save: (ids: drive.DriveIds) => void
+}
+let editor: OpenFile | null = null
+/** Returns what to call when the editor closes or this changes. */
+export function attachEditor(e: OpenFile) {
+  editor = e
+  return () => {
+    if (editor === e) editor = null
+  }
+}
+const current = (id: string) => {
+  const open = editor?.getCurrent()
+  return open?.id === id ? open : loadScript(id)
+}
 
-/** For a file that isn't open. It may have been changed or deleted in another tab during the upload. */
-export const saveIds: SaveIds = (id, ids) => {
-  const now = isDeletedFile(id) ? null : loadScript(id)
+/** Keeps a file's new Drive ids. It may have been changed, closed or deleted during the upload. */
+export function saveIds(id: string, ids: drive.DriveIds) {
+  if (isDeletedFile(id)) return
+  if (editor?.getCurrent().id === id) return editor.save(ids)
+  const now = loadScript(id)
   // A millisecond is enough for other computers to notice, without making an old draft look new.
   if (now) saveOtherScript({ ...now, drive: ids, updatedAt: now.updatedAt + 1 })
 }
 
-export const backUpFile = (s: Script, save: SaveIds) =>
+/** A fingerprint of what is backed up. Keeping the Drive ids in a file changes its time but not this. */
+function contentSig(s: Script): string {
+  const { updatedAt: _u, drive: _d, ...rest } = s
+  const str = canonical(rest)
+  let h = 0x811c9dc5
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193)
+  return `${str.length}:${(h >>> 0).toString(36)}`
+}
+const isUnchanged = (s: Script) => !!s.drive && ((s.drive.lastBackup ?? 0) >= s.updatedAt || s.drive.sig === contentSig(s))
+
+export const backUpFile = (s: Script) =>
   alone(async () => {
     const tree = await drive.readTree()
     const lib = readLibrary()
-    save(s.id, await send(tree, await drive.ensureFolder(tree, chainFor(lib, s.id)), lib, s))
+    saveIds(s.id, await send(tree, await drive.ensureFolder(tree, chainFor(lib, s.id)), lib, s))
   })
 
 export interface BackupResult {
@@ -56,7 +83,7 @@ export interface BackupResult {
 }
 
 /** Every file that isn't in the recycle bin, and every project and folder, including empty ones. */
-export const backUpEverything = (o: { getOpen?: () => Script; save: SaveIds; onProgress: (done: number, total: number) => void; stopped: () => boolean }) =>
+export const backUpEverything = (o: { onProgress?: (done: number, total: number) => void; stopped?: () => boolean } = {}) =>
   alone(async (): Promise<BackupResult> => {
     const tree = await drive.readTree()
     const lib = readLibrary()
@@ -67,18 +94,17 @@ export const backUpEverything = (o: { getOpen?: () => Script; save: SaveIds; onP
     const files = listFiles()
     const out: BackupResult = { saved: 0, unchanged: 0, failed: [] }
     for (const [i, m] of files.entries()) {
-      if (o.stopped()) break
-      o.onProgress(i, files.length)
+      if (o.stopped?.()) break
+      o.onProgress?.(i, files.length)
       try {
-        const open = o.getOpen?.()
-        const s = open?.id === m.id ? open : loadScript(m.id)
+        const s = current(m.id)
         if (!s) throw new Error('This file could not be read.')
         const folder = await drive.ensureFolder(tree, chainFor(lib, m.id))
-        if (drive.isUpToDate(tree, folder, s.updatedAt, s.drive ?? {})) {
+        if (drive.isUpToDate(tree, folder, isUnchanged(s), s.drive ?? {})) {
           out.unchanged++
           continue
         }
-        o.save(m.id, await send(tree, folder, lib, s))
+        saveIds(m.id, await send(tree, folder, lib, s))
         out.saved++
       } catch (e) {
         out.failed.push(m.title)
@@ -87,6 +113,29 @@ export const backUpEverything = (o: { getOpen?: () => Script; save: SaveIds; onP
     }
     return out
   })
+
+export const AUTO_MINUTES = 5
+/** Changes when any file, project or folder does. */
+const stateOfFiles = () => canonical([listFiles().map((m) => [m.id, m.updatedAt]), readLibrary().places, readLibrary().containers])
+let backedUpState = ''
+
+/** Backs up what changed, without asking for anything: it only runs while Google's permission lasts. */
+export async function autoBackup() {
+  if (running || !drive.isConnected() || stateOfFiles() === backedUpState) return
+  try {
+    const r = await backUpEverything()
+    if (!r.failed.length) backedUpState = stateOfFiles()
+    else console.error('Automatic backup:', r.error)
+  } catch (e) {
+    console.error('Automatic backup:', e)
+  }
+}
+export function startAutoBackup() {
+  if (FREE_MODE) return
+  // Before 2027 the Client ID was only kept in the browser it was entered in.
+  if (backupSummary().last) drive.shareClientId()
+  setInterval(() => void autoBackup(), AUTO_MINUTES * 60_000)
+}
 
 /** What the app knows about backups without asking Google. It is kept in the files, so it follows the person to other computers. */
 export function backupSummary() {

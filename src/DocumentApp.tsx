@@ -39,7 +39,7 @@ import { compressImage, formatBytes } from './lib/cover'
 import { loadDocFontFaces } from './lib/docFonts'
 import { autoTitled, countWords, geometryOf, headerFooter, hfInset, normalizeDocSettings, paperVars, withTitle, type DocNode, type Zones } from './lib/document'
 import { download } from './lib/download'
-import { fileFromBackup, saveIds } from './lib/backup'
+import { attachEditor, fileFromBackup } from './lib/backup'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
 import { createDocument, createScript, dailyBaseline, FREE_MODE, isDeletedFile, lastExported, loadPrefs, loadScript, markExported, nextFile, saveOtherScript, savePrefs, saveScript, type Prefs } from './lib/storage'
 import { PAGE, uid, type CommentThread, type DocSettings, type Script, type StoryNotes } from './lib/types'
@@ -248,6 +248,8 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
   }, [editor, current, store])
 
   const update = useCallback((patch: Partial<Script>) => store({ ...current(), ...patch, updatedAt: Date.now() }), [current, store])
+
+  useEffect(() => attachEditor({ getCurrent: current, save: (ids) => update({ drive: ids }) }))
 
   /** Save any typing the autosave hasn't written yet, then "next". Returns false, and says so, if that fails. */
   const finish = useCallback(
@@ -815,7 +817,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
         />
       )}
       {modal === 'drafts' && <DraftsModal scriptId={script.id} pages={pages} noun="document" getContent={() => editor.getJSON() as { content?: unknown[] }} onRestoreLine={restoreLine} onRestoreDraft={restoreDraft} onClose={() => setModal(null)} />}
-      {(modal === 'drive' || modal === 'drive-now') && <DriveModal start={modal === 'drive-now'} open={{ file: script, getCurrent: current, save: (id, ids) => (id === scriptRef.current.id ? update({ drive: ids }) : saveIds(id, ids)) }} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
+      {(modal === 'drive' || modal === 'drive-now') && <DriveModal start={modal === 'drive-now'} open={{ file: script, getCurrent: current }} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
       {modal === 'account' && <AccountModal files={files} onDrive={() => setModal('drive')} onClose={() => setModal(null)} />}
 
       {toast && <div className="fixed bottom-12 left-1/2 z-[200] max-w-[90vw] -translate-x-1/2 rounded-lg bg-[#1d1f23] px-4 py-2.5 text-[13px] text-white shadow-xl">{toast}</div>}

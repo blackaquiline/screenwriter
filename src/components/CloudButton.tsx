@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, RefreshCw } from 'lucide-react'
 import { Popover } from './Popover'
+import { accessUntil } from '../lib/gdrive'
 import { backupSummary } from '../lib/backup'
 import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 
@@ -21,6 +22,7 @@ function DriveBackup({ onBackUp }: { onBackUp: () => void }) {
       <div className="mb-1 font-semibold">Google Drive backup</div>
       <div className="mb-2 text-[var(--muted)]">
         Last backup: <b className="text-[var(--text)]">{last ? new Date(last).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'not yet'}</b>
+        {last && <div>Automatic backup: {accessUntil() ? 'on in this tab' : 'off until you press Back up now'}</div>}
       </div>
       <button className="ui-btn w-full justify-center border border-[var(--border)]" onClick={onBackUp}>
         <CloudUpload size={14} /> Back up now

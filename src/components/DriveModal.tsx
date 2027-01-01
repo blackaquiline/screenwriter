@@ -1,6 +1,6 @@
 import { CircleCheck, CloudUpload, ExternalLink, FolderOpen, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { backUpEverything, backUpFile, backupSummary, saveIds, type SaveIds } from '../lib/backup'
+import { AUTO_MINUTES, backUpEverything, backUpFile, backupSummary } from '../lib/backup'
 import * as drive from '../lib/gdrive'
 import type { Script } from '../lib/types'
 import { Modal } from './Popover'
@@ -23,7 +23,7 @@ export function DriveModal({
   onRestore,
   onClose,
 }: {
-  open?: { file: Script; getCurrent: () => Script; save: SaveIds }
+  open?: { file: Script; getCurrent: () => Script }
   /** Back up right away, if this browser has the Client ID. */
   start?: boolean
   onRestore: (json: string) => void
@@ -61,8 +61,18 @@ export function DriveModal({
       setSummary(backupSummary())
     }
   }
-  /** The editor only takes ids while it is still there. */
-  const save: SaveIds = (id, ids) => (open && !gone.current ? open.save(id, ids) : saveIds(id, ids))
+  /** Google's permission comes first. It can wait forever on a window nobody answers, so this one can still be closed meanwhile. */
+  const withAccess = async (label: 'file' | 'all' | 'list' | 'restore', fn: () => Promise<void>) => {
+    if (!drive.isConnected()) {
+      let ok = false
+      await run('connect', async () => {
+        await drive.connect()
+        ok = true
+      })
+      if (!ok || gone.current) return
+    }
+    await run(label, fn)
+  }
   // Opening another file during a backup could mix the two up, so this stays until it is done.
   const close = () => {
     if (busy !== 'file' && busy !== 'all') onClose()
@@ -71,8 +81,6 @@ export function DriveModal({
   const everything = async () => {
     stop.current = false
     const r = await backUpEverything({
-      getOpen: open && (() => open.getCurrent()),
-      save,
       onProgress: (i, total) => setProgress(`File ${i + 1} of ${total}`),
       stopped: () => stop.current || gone.current,
     })
@@ -82,16 +90,26 @@ export function DriveModal({
   }
 
   const started = useRef(false)
+  const needsId = start && !clientId && !error
   useEffect(() => {
     if (!start || started.current || !drive.getClientId()) return
     started.current = true
-    void run('all', everything)
+    void withAccess('all', everything)
   })
 
   const validId = draftId.trim().endsWith('.apps.googleusercontent.com')
+  const idInput = useRef<HTMLInputElement>(null)
+  /** Saves the pasted Client ID, or says what is wrong with it. */
   const saveId = () => {
+    if (!validId) {
+      setError(draftId.trim() ? "That doesn't look like a Client ID. It ends in .apps.googleusercontent.com." : 'Nothing was backed up, because this browser needs your Client ID first. Paste it above.')
+      idInput.current?.focus()
+      return false
+    }
+    setError(null)
     drive.setClientId(draftId)
     setClientIdState(draftId.trim())
+    return true
   }
 
   const where = summary.last && (
@@ -137,8 +155,8 @@ export function DriveModal({
               {where}
             </div>
             <p className="mt-4 text-[13px] leading-relaxed">
-              This browser doesn't have your Client ID, so it can't back up yet. Copy the one you made before from{' '}
-              <DriveLink href="https://console.cloud.google.com/auth/clients">your Google clients</DriveLink> and paste it below. You don't need to repeat the setup.
+              This browser doesn't have your Client ID yet, because it was saved only in the browser where you set this up. Copy the one you made before from{' '}
+              <DriveLink href="https://console.cloud.google.com/auth/clients">your Google clients</DriveLink> and paste it below. You only do this once: it is then saved to your account for all your browsers.
             </p>
             <details className="mt-3 text-[12.5px] text-[var(--muted)]">
               <summary className="cursor-pointer">Show the full setup steps</summary>
@@ -155,22 +173,19 @@ export function DriveModal({
           </>
         )}
         <div className="mt-4 flex gap-2">
-          <input className="ui-input" placeholder="1234…apps.googleusercontent.com" value={draftId} onChange={(e) => setDraftId(e.target.value)} />
-          <button className="ui-btn flex-none border border-[var(--border)]" disabled={!validId} onClick={saveId}>
+          <input ref={idInput} className="ui-input" aria-label="Client ID" aria-invalid={!!error} placeholder="1234…apps.googleusercontent.com" value={draftId} onChange={(e) => setDraftId(e.target.value)} />
+          <button className="ui-btn flex-none border border-[var(--border)]" onClick={saveId}>
             Save
           </button>
-          <button
-            className="ui-btn flex-none !bg-[var(--accent)] !text-white"
-            disabled={!validId}
-            title={validId ? undefined : 'Paste your Client ID first'}
-            onClick={() => {
-              saveId()
-              void run('all', everything)
-            }}
-          >
+          <button className="ui-btn flex-none !bg-[var(--accent)] !text-white" onClick={() => saveId() && void withAccess('all', everything)}>
             <CloudUpload size={15} /> Back up now
           </button>
         </div>
+        {(error || needsId) && (
+          <p role="alert" className="mt-3 rounded-lg bg-[#e5484d1a] px-3 py-2 text-[12.5px] text-[#e5484d]">
+            {error ?? "The backup hasn't started, because this browser needs your Client ID first. Paste it above."}
+          </p>
+        )}
       </Modal>
     )
   }
@@ -188,14 +203,18 @@ export function DriveModal({
         )}
         <p className="text-[var(--muted)]">
           {tally || `Your first backup makes a folder named ${drive.FOLDER} in your Google Drive.`}
+          {drive.accessUntil()
+            ? ` Automatic backup is on: while this tab is open, changed files are backed up every ${AUTO_MINUTES} minutes until ${new Date(drive.accessUntil()!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, when Google's permission runs out. Back up now turns it on again.`
+            : granted && ' Automatic backup is off in this tab. Back up now turns it on for about an hour, which is as long as Google allows at a time.'}
           {!granted && ' Google will ask for your permission when you back up from this browser.'}
         </p>
         {where}
         {summary.last && <p className="mt-1 text-[11.5px] text-[var(--faint)]">If Google says you need access, switch to the Google account you backed up with.</p>}
         <div className="mt-3 flex items-center gap-2">
-          <button className="ui-btn !h-9 !bg-[var(--accent)] !px-3 !text-white" disabled={!!busy} onClick={() => run('all', everything)}>
+          <button className="ui-btn !h-9 !bg-[var(--accent)] !px-3 !text-white" disabled={!!busy} onClick={() => withAccess('all', everything)}>
             <CloudUpload size={15} /> {busy === 'all' ? 'Backing up…' : 'Back up now'}
           </button>
+          {busy === 'connect' && <span className="text-[12px] text-[var(--muted)]">Waiting for your permission in Google's window…</span>}
           {busy === 'all' && (
             <>
               <button className="ui-btn !h-9" onClick={() => (stop.current = true)}>
@@ -227,7 +246,7 @@ export function DriveModal({
             {mine?.lastBackup ? `Last backup ${when(mine.lastBackup)}.` : 'Not backed up yet.'} {mine?.path && `In ${mine.path}. `}
             {mine?.jsonId && <DriveLink href={mine.folderId ? drive.folderUrl(mine.folderId) : drive.fileUrl(mine.jsonId)}>{mine.folderId ? 'Open its folder' : 'Open the file'}</DriveLink>}
           </p>
-          <button className="ui-btn mt-2 !h-9 border border-[var(--border)] !px-3" disabled={!!busy} onClick={() => run('file', () => backUpFile(open.getCurrent(), save).then(() => setDone(`This ${isDoc ? 'document' : 'script'} is saved to Google Drive.`)))}>
+          <button className="ui-btn mt-2 !h-9 border border-[var(--border)] !px-3" disabled={!!busy} onClick={() => withAccess('file', () => backUpFile(open.getCurrent()).then(() => setDone(`This ${isDoc ? 'document' : 'script'} is saved to Google Drive.`)))}>
             <CloudUpload size={15} /> {busy === 'file' ? 'Backing up…' : `Back up this ${isDoc ? 'document' : 'script'}`}
           </button>
         </div>
@@ -236,7 +255,7 @@ export function DriveModal({
       <div className="mt-6 border-t border-[var(--border)] pt-4">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-[13px] font-semibold">Restore from Drive</h3>
-          <button className="ui-btn !h-7" disabled={!!busy} onClick={() => run('list', async () => setFiles(await drive.listBackups()))}>
+          <button className="ui-btn !h-7" disabled={!!busy} onClick={() => withAccess('list', async () => setFiles(await drive.listBackups()))}>
             <RefreshCw size={13} /> {files ? 'Refresh' : 'Show backups'}
           </button>
         </div>
@@ -245,7 +264,7 @@ export function DriveModal({
           <div key={f.id} className="flex items-center gap-2 border-t border-[var(--border)] py-2 text-[12.5px] first:border-0">
             <span className="min-w-0 flex-1 truncate">{f.name.replace(/\.screenwriter\.json$/, '')}{f.path && <span className="text-[var(--faint)]"> in {f.path}</span>}</span>
             <span className="text-[11px] text-[var(--faint)]">{new Date(f.modifiedTime).toLocaleString()}</span>
-            <button className="ui-btn !h-7 border border-[var(--border)]" disabled={!!busy} onClick={() => run('restore', async () => onRestore(await drive.download(f.id)))}>
+            <button className="ui-btn !h-7 border border-[var(--border)]" disabled={!!busy} onClick={() => withAccess('restore', async () => onRestore(await drive.download(f.id)))}>
               Open as copy
             </button>
           </div>

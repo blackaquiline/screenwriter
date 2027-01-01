@@ -369,6 +369,10 @@ body {
 .ui-btn:hover {
   background: var(--hover);
 }
+.ui-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .ui-btn.active {
   background: var(--accent-soft);
   color: var(--accent);

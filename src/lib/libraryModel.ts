@@ -62,6 +62,8 @@ export interface Library {
   orders: Record<string, Order>
   /** The recycle bin, by file id. */
   bin: Record<string, BinMark>
+  /** The Google Client ID for Drive backups (not a secret), so it is entered once and not in every browser. Empty after it was removed. */
+  google?: { clientId: string; at: number }
 }
 
 export const emptyLibrary = (): Library => ({ containers: {}, places: {}, working: {}, orders: {}, bin: {} })
@@ -82,6 +84,7 @@ export function parseLibrary(raw: string | null | undefined): Library {
       if (isObject(o) && typeof o.at === 'number' && Array.isArray(o.ids)) out.orders[group] = { ids: o.ids.filter((id) => typeof id === 'string'), at: o.at }
     for (const [id, b] of Object.entries(isObject(data.bin) ? data.bin : {}))
       if (isObject(b) && typeof b.at === 'number') out.bin[id] = { ...(typeof b.deletedAt === 'number' && { deletedAt: b.deletedAt, ...(b.gone === true && { gone: true as const }) }), at: b.at }
+    if (isObject(data.google) && typeof data.google.clientId === 'string' && typeof data.google.at === 'number') out.google = { clientId: data.google.clientId, at: data.google.at }
   } catch {
     /* nothing stored yet */
   }
@@ -101,12 +104,18 @@ function mergeEntries<T extends { at: number }>(a: Record<string, T>, b: Record<
 /** The same text for the same content, whatever order it was written in. */
 export const canonical = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))
 
+const mergeGoogle = (a: Library, b: Library): Pick<Library, 'google'> => {
+  const { google } = mergeEntries(a.google ? { google: a.google } : {}, b.google ? { google: b.google } : {})
+  return google ? { google } : {}
+}
+
 export const mergeLibraries = (a: Library, b: Library): Library => ({
   containers: mergeEntries(a.containers, b.containers),
   places: mergeEntries(a.places, b.places),
   working: mergeEntries(a.working, b.working),
   orders: mergeEntries(a.orders, b.orders),
   bin: mergeEntries(a.bin, b.bin),
+  ...mergeGoogle(a, b),
 })
 
 type FileVersion = { id: string; updatedAt: number }
