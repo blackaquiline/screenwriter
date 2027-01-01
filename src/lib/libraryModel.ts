@@ -11,6 +11,10 @@ export interface Container {
   name: string
   /** The project a folder is in. Folders can also stand on their own. Projects have none. */
   parent?: string
+  /** Projects only: the name of a built-in icon (components/ProjectIcon.tsx) or an emoji. Missing until one is picked, like the color. */
+  icon?: string
+  /** Projects only, as "#rrggbb". */
+  color?: string
   createdAt: number
   at: number
   deleted?: boolean

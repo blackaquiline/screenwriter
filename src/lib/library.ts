@@ -71,6 +71,9 @@ function editContainer(id: string, change: (c: Container) => Container) {
   })
 }
 export const renameContainer = (id: string, name: string) => editContainer(id, (c) => ({ ...c, name: cleanName(name) || c.name }))
+/** A missing icon or color goes back to the usual one. */
+export const setProjectLook = (id: string, { icon, color }: Pick<Container, 'icon' | 'color'>) =>
+  editContainer(id, ({ icon: _i, color: _c, ...c }) => ({ ...c, ...(icon && { icon }), ...(color && { color }) }))
 /** Files inside are kept (see placeOf), and restoring puts everything back as it was. */
 export const setContainerDeleted = (id: string, deleted: boolean) => editContainer(id, ({ deleted: _d, ...c }) => (deleted ? { ...c, deleted } : c))
 export const moveFolder = (id: string, parent: string | undefined) => editContainer(id, ({ parent: _p, ...c }) => (parent ? { ...c, parent } : c))
