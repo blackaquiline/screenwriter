@@ -20,7 +20,7 @@ import { ScriptsHome, type FilesProps } from './ScriptsHome'
 export default function HomePage({ inside, onOpen }: { inside?: string; onOpen: (s: Script) => void }) {
   const [theme, setTheme] = useState<Theme>(() => loadPrefs().theme)
   const [account, setAccount] = useState(accountReopening)
-  const [driving, setDriving] = useState(false)
+  const [driving, setDriving] = useState<'open' | 'start' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [, refresh] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -90,7 +90,7 @@ export default function HomePage({ inside, onOpen }: { inside?: string; onOpen: 
             <PenLine size={14} /> Try the sample script
           </button>
         )}
-        <CloudButton />
+        <CloudButton onBackUp={() => setDriving('start')} />
         <ThemeMenu
           theme={theme}
           onChange={(t) => {
@@ -118,19 +118,20 @@ export default function HomePage({ inside, onOpen }: { inside?: string; onOpen: 
         <AccountModal
           onDrive={() => {
             setAccount(false)
-            setDriving(true)
+            setDriving('open')
           }}
           onClose={() => setAccount(false)}
         />
       )}
       {driving && (
         <DriveModal
+          start={driving === 'start'}
           onRestore={(raw) => {
             const s = fileFromBackup(raw)
             saveScript(s)
             onOpen(s)
           }}
-          onClose={() => setDriving(false)}
+          onClose={() => setDriving(null)}
         />
       )}
       {message && (

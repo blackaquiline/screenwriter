@@ -129,7 +129,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
     return p.view === 'script' ? { ...p, leftOpen: true, rightOpen: true } : p
   })
   const [focusMode, setFocusMode] = useState(false)
-  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | 'account' | null>(initialModal ?? (accountReopening() ? 'account' : null))
+  const [modal, setModal] = useState<'title' | 'export' | 'help' | 'drafts' | 'insights' | 'breakdown' | 'drive' | 'drive-now' | 'account' | null>(initialModal ?? (accountReopening() ? 'account' : null))
   const [tableRead, setTableRead] = useState(false)
   const [find, setFind] = useState<{ replace: boolean; key: number } | null>(null)
   const [spellOpen, setSpellOpen] = useState(false)
@@ -1205,7 +1205,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
           <button className="ui-icon-btn" title="Keyboard shortcuts" onClick={() => setModal('help')}>
             <HelpCircle size={16} />
           </button>
-          <CloudButton scriptId={script.id} onChange={refreshScriptList} />
+          <CloudButton scriptId={script.id} onBackUp={() => setModal('drive-now')} onChange={refreshScriptList} />
           <button className="ui-btn ml-1 !bg-[var(--accent)] !text-white" onClick={() => setModal('export')}>
             <Download size={15} /> Export
           </button>
@@ -1454,7 +1454,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
         />
       )}
       {modal === 'account' && <AccountModal files={files} onDrive={() => setModal('drive')} onClose={() => setModal(null)} />}
-      {modal === 'drive' && <DriveModal open={{ file: script, getCurrent: currentScript, save: (id, ids) => (id === scriptRef.current.id ? updateScript({ drive: ids }) : saveIds(id, ids)) }} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
+      {(modal === 'drive' || modal === 'drive-now') && <DriveModal start={modal === 'drive-now'} open={{ file: script, getCurrent: currentScript, save: (id, ids) => (id === scriptRef.current.id ? updateScript({ drive: ids }) : saveIds(id, ids)) }} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
       {tableRead && editor && (
         <TableRead
           editor={editor}
