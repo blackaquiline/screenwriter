@@ -60,7 +60,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
     return window.innerWidth < 1100 ? { ...p, leftOpen: false, rightOpen: false } : p
   })
   const [focusMode, setFocusMode] = useState(false)
-  const [modal, setModal] = useState<'setup' | 'export' | 'help' | 'drafts' | 'drive' | 'account' | null>(accountReopening() ? 'account' : null)
+  const [modal, setModal] = useState<'setup' | 'export' | 'help' | 'drafts' | 'drive' | 'drive-now' | 'account' | null>(accountReopening() ? 'account' : null)
   const [find, setFind] = useState<{ replace: boolean; key: number } | null>(null)
   const [spellOpen, setSpellOpen] = useState(false)
   const [link, setLink] = useState<{ href: string; text: string; needsText: boolean } | null>(null)
@@ -639,7 +639,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
             <button className="ui-icon-btn" title="Keyboard shortcuts" onClick={() => setModal('help')}>
               <HelpCircle size={16} />
             </button>
-            <CloudButton scriptId={script.id} onChange={rerender} />
+            <CloudButton scriptId={script.id} onBackUp={() => setModal('drive-now')} onChange={rerender} />
             <button className="ui-btn ml-1 !bg-[var(--accent)] !text-white" onClick={() => setModal('export')}>
               <Download size={15} /> Export
             </button>
@@ -815,7 +815,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
         />
       )}
       {modal === 'drafts' && <DraftsModal scriptId={script.id} pages={pages} noun="document" getContent={() => editor.getJSON() as { content?: unknown[] }} onRestoreLine={restoreLine} onRestoreDraft={restoreDraft} onClose={() => setModal(null)} />}
-      {modal === 'drive' && <DriveModal open={{ file: script, getCurrent: current, save: (id, ids) => (id === scriptRef.current.id ? update({ drive: ids }) : saveIds(id, ids)) }} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
+      {(modal === 'drive' || modal === 'drive-now') && <DriveModal start={modal === 'drive-now'} open={{ file: script, getCurrent: current, save: (id, ids) => (id === scriptRef.current.id ? update({ drive: ids }) : saveIds(id, ids)) }} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
       {modal === 'account' && <AccountModal files={files} onDrive={() => setModal('drive')} onClose={() => setModal(null)} />}
 
       {toast && <div className="fixed bottom-12 left-1/2 z-[200] max-w-[90vw] -translate-x-1/2 rounded-lg bg-[#1d1f23] px-4 py-2.5 text-[13px] text-white shadow-xl">{toast}</div>}

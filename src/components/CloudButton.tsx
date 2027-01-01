@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Cloud, CloudAlert, CloudCheck, CloudOff, RefreshCw } from 'lucide-react'
+import { Cloud, CloudAlert, CloudCheck, CloudOff, CloudUpload, RefreshCw } from 'lucide-react'
 import { Popover } from './Popover'
+import { backupSummary } from '../lib/backup'
 import { CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 
 const size = (b: number) => (b < 1024 * 1024 ? `${Math.max(b ? 1 : 0, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
@@ -13,8 +14,23 @@ function ago(t?: number) {
   return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
+function DriveBackup({ onBackUp }: { onBackUp: () => void }) {
+  const [last] = useState(() => backupSummary().last)
+  return (
+    <div className="mt-3 border-t border-[var(--border)] pt-2">
+      <div className="mb-1 font-semibold">Google Drive backup</div>
+      <div className="mb-2 text-[var(--muted)]">
+        Last backup: <b className="text-[var(--text)]">{last ? new Date(last).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'not yet'}</b>
+      </div>
+      <button className="ui-btn w-full justify-center border border-[var(--border)]" onClick={onBackUp}>
+        <CloudUpload size={14} /> Back up now
+      </button>
+    </div>
+  )
+}
+
 /** Top-bar button showing whether scripts are saved to the site (signed-in only). */
-export function CloudButton({ scriptId, onChange }: { scriptId?: string; onChange?: () => void }) {
+export function CloudButton({ scriptId, onBackUp, onChange }: { scriptId?: string; /** Opens the Google Drive window and starts a backup there. */ onBackUp: () => void; onChange?: () => void }) {
   const [st, setSt] = useState<CloudStatus>(getCloudStatus)
   const [, tick] = useState(0)
   useEffect(() => onCloudStatus(setSt), [])
@@ -44,7 +60,7 @@ export function CloudButton({ scriptId, onChange }: { scriptId?: string; onChang
         </span>
       )}
     >
-      {() => (
+      {(shut) => (
         <div className="p-2 text-[13px] leading-snug">
           <div className="mb-1 font-semibold">Saved to your account</div>
           <p className="mb-2 text-[var(--muted)]">
@@ -66,6 +82,12 @@ export function CloudButton({ scriptId, onChange }: { scriptId?: string; onChang
           <button className="ui-btn w-full justify-center border border-[var(--border)]" disabled={busy} onClick={() => void flush({ manual: true })}>
             <RefreshCw size={14} className={busy ? 'animate-spin' : ''} /> Save to site now
           </button>
+          <DriveBackup
+            onBackUp={() => {
+              shut()
+              onBackUp()
+            }}
+          />
         </div>
       )}
     </Popover>
