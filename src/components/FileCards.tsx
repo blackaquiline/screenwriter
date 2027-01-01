@@ -1,18 +1,13 @@
-import { Folder, FolderInput, FolderKanban, FolderPlus, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { FolderInput, FolderPlus, MoreHorizontal, Palette, Pencil, Trash2 } from 'lucide-react'
 import { useState, type DragEvent, type ReactNode } from 'react'
 import { MAX_NAME, createContainer, useLibrary } from '../lib/library'
 import { childrenOf, type Container, type ContainerRow } from '../lib/libraryModel'
-import { TEXT_COLORS } from '../lib/types'
 import { Modal, Popover } from './Popover'
+import { ContainerIcon, ContainerTile } from './ProjectIcon'
 
 /** The pieces of the file list that deal with projects, folders and the grid (ScriptsHome.tsx). */
 
 type Kind = Container['kind']
-
-export function ContainerIcon({ kind, size = 14, className = '' }: { kind: Kind; size?: number; className?: string }) {
-  const Icon = kind === 'project' ? FolderKanban : Folder
-  return <Icon size={size} className={`flex-none ${className}`} aria-label={kind === 'project' ? 'Project' : 'Folder'} />
-}
 
 /* ---------- Dragging files onto projects and folders ---------- */
 
@@ -78,11 +73,13 @@ export function CardMenu({ label, align = 'right', children }: { label: string; 
 
 export interface ContainerActions {
   onRename: (c: ContainerRow) => void
+  /** Change a project's icon and color. */
+  onLook: (c: ContainerRow) => void
   onMove: (c: ContainerRow) => void
   onDelete: (c: ContainerRow) => void
 }
 
-export function ContainerMenu({ c, align, order, onRename, onMove, onDelete }: { c: ContainerRow; align?: 'left' | 'right'; order?: (close: () => void) => ReactNode } & ContainerActions) {
+export function ContainerMenu({ c, align, order, onRename, onLook, onMove, onDelete }: { c: ContainerRow; align?: 'left' | 'right'; order?: (close: () => void) => ReactNode } & ContainerActions) {
   const run = (close: () => void, fn: (c: ContainerRow) => void) => () => {
     close()
     fn(c)
@@ -95,6 +92,11 @@ export function ContainerMenu({ c, align, order, onRename, onMove, onDelete }: {
           <MenuItem icon={<Pencil size={14} />} onClick={run(close, onRename)}>
             Rename
           </MenuItem>
+          {c.kind === 'project' && (
+            <MenuItem icon={<Palette size={14} />} onClick={run(close, onLook)}>
+              Icon and color…
+            </MenuItem>
+          )}
           {c.kind === 'folder' && (
             <MenuItem icon={<FolderInput size={14} />} onClick={run(close, onMove)}>
               Move to…
@@ -106,18 +108,6 @@ export function ContainerMenu({ c, align, order, onRename, onMove, onDelete }: {
         </>
       )}
     </CardMenu>
-  )
-}
-
-/** Each project keeps the same color everywhere without anyone having to pick one. */
-const colorOf = (id: string) => TEXT_COLORS[[...id].reduce((n, ch) => n + ch.charCodeAt(0), 0) % TEXT_COLORS.length].value
-
-export function ContainerTile({ id, kind, large = false }: { id: string; kind: Kind; large?: boolean }) {
-  const color = kind === 'project' ? colorOf(id) : 'var(--muted)'
-  return (
-    <span className={`flex flex-none items-center justify-center rounded-lg ${large ? 'h-11 w-11' : 'h-9 w-9'}`} style={{ color, background: `color-mix(in srgb, ${color} 15%, transparent)` }}>
-      <ContainerIcon kind={kind} size={large ? 24 : 18} />
-    </span>
   )
 }
 
@@ -138,7 +128,7 @@ export function ContainerCard({
     >
       {grip && <span className="-mr-3 pl-1">{grip}</span>}
       <button className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left" title={`Open ${c.name}`} onClick={onOpen}>
-        <ContainerTile id={c.id} kind={c.kind} />
+        <ContainerTile c={c} />
         <span className="min-w-0">
           <span className="block truncate text-[13.5px] font-semibold">{c.name}</span>
           <span className="block truncate text-[11.5px] text-[var(--muted)]">{detail}</span>
@@ -241,8 +231,8 @@ export function MoveModal({ title, current, folder = false, onMove, onError, onC
         {option(undefined, folder ? 'Not in a project' : 'Not in a project or folder', <span className="w-3.5" />)}
         {top.map((c) => (
           <div key={c.id}>
-            {option(c.id, c.name, <ContainerIcon kind={c.kind} className="text-[var(--muted)]" />)}
-            {!folder && childrenOf(library, c.id).map((f) => option(f.id, f.name, <ContainerIcon kind="folder" className="text-[var(--muted)]" />, true))}
+            {option(c.id, c.name, <ContainerIcon c={c} />)}
+            {!folder && childrenOf(library, c.id).map((f) => option(f.id, f.name, <ContainerIcon c={f} />, true))}
           </div>
         ))}
       </div>

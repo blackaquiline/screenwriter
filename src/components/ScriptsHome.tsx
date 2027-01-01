@@ -4,7 +4,7 @@ import { binFiles, deleteForGood, listBin, restoreFiles } from '../lib/bin'
 import { binChanged, CLOUD_ENABLED, flush, getCloudStatus, onCloudStatus, type CloudStatus } from '../lib/cloud'
 import { buildScriptFile, buildZip, defaultExportOptions, jsonToBlocks, type DocumentFormat, type ScriptFormat } from '../lib/exportFiles'
 import { blockText, paginate } from '../lib/layout'
-import { createContainer, moveFolder, moveInOrder, placeCopy, placeFiles, readLibrary, renameContainer, setContainerDeleted, setOrder, setWorkingOn, useLibrary } from '../lib/library'
+import { createContainer, moveFolder, moveInOrder, placeCopy, placeFiles, readLibrary, renameContainer, setContainerDeleted, setOrder, setProjectLook, setWorkingOn, useLibrary } from '../lib/library'
 import { BIN_DAYS, BIN_MAX, childrenOf, getContainer, hasOrder, isWorkingOn, pathOf, placeOf, TOP, WORKING, workingIds, type Container, type ContainerRow } from '../lib/libraryModel'
 import { pdfErrorMessage } from '../lib/pdfLoader'
 import { FREE_MODE, NS, cloudQueue, currentFile, duplicateOf, lastExported, listFiles, loadScript, markExported, saveOtherScript, setArchived } from '../lib/storage'
@@ -12,7 +12,8 @@ import type { Script } from '../lib/types'
 import { countWords, documentText } from '../lib/document'
 import { safeName } from '../lib/download'
 import { DocumentExport } from './DocumentExport'
-import { CardMenu, ContainerCard, ContainerIcon, ContainerMenu, ContainerTile, MenuItem, MoveModal, NameModal, NewContainerCard, PagePreview, startFileDrag, useFileDrop, type PreviewLine } from './FileCards'
+import { CardMenu, ContainerCard, ContainerMenu, MenuItem, MoveModal, NameModal, NewContainerCard, PagePreview, startFileDrag, useFileDrop, type PreviewLine } from './FileCards'
+import { ContainerIcon, ContainerTile, ProjectLookModal } from './ProjectIcon'
 import { KindIcon } from './FilesMenu'
 import { Modal, Popover, Toggle } from './Popover'
 import { RecycleBin, type BinRow } from './RecycleBin'
@@ -137,10 +138,14 @@ export function ScriptsHome({
   const wanted = onGo ? inside : ownInside
   const here = getContainer(library, wanted)
   const at = here ? wanted : undefined
+  /** A project or folder, or the project around it. */
+  const outerOf = (id: string | undefined): ContainerRow | null => {
+    const outer = getContainer(library, id)?.parent ?? id
+    const c = getContainer(library, outer)
+    return outer && c ? { ...c, id: outer } : null
+  }
   /** What the page is titled after: the open project, also from a folder inside it, or a folder that stands on its own. */
-  const titledId = here?.parent ?? at
-  const titledContainer = getContainer(library, titledId)
-  const titled: ContainerRow | null = titledId && titledContainer ? { ...titledContainer, id: titledId } : null
+  const titled = outerOf(at)
   const [view, setView] = useState<'all' | 'projects' | 'files'>('all')
   const layoutKey = `${NS}:layout:${name}`
   const [layout, setLayoutState] = useState<Layout>(() => (localStorage.getItem(layoutKey) as Layout | null) ?? defaultLayout)
@@ -153,6 +158,7 @@ export function ScriptsHome({
     }
   }
   const [naming, setNaming] = useState<{ title: string; initial?: string; action: string; save: (name: string) => void } | null>(null)
+  const [styling, setStyling] = useState<ContainerRow | null>(null)
   const [moving, setMoving] = useState<{ files: Row[] } | { folder: ContainerRow } | null>(null)
   const [deletingContainer, setDeletingContainer] = useState<ContainerRow | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -267,7 +273,7 @@ export function ScriptsHome({
     else setOwnInside(id)
   }
 
-  const modalOpen = !!(exporting || exportingMany || confirmDelete || confirmGone || naming || moving || deletingContainer)
+  const modalOpen = !!(exporting || exportingMany || confirmDelete || confirmGone || naming || styling || moving || deletingContainer)
   const hasPicked = binView ? binRows.some((r) => selected.has(r.id)) : picked.length > 0
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -394,6 +400,7 @@ export function ScriptsHome({
 
   const containerActions = {
     onRename: (c: ContainerRow) => setNaming({ title: `Rename ${c.kind}`, initial: c.name, action: 'Rename', save: (n) => organize(() => renameContainer(c.id, n)) }),
+    onLook: setStyling,
     onMove: (c: ContainerRow) => setMoving({ folder: c }),
     onDelete: (c: ContainerRow) => {
       if (rows.some((r) => isIn(r, c)) || childrenOf(library, c.id).length) setDeletingContainer(c)
@@ -733,7 +740,13 @@ export function ScriptsHome({
                 </span>
               </nav>
               <div className="mt-1.5 flex items-center gap-3">
-                <ContainerTile id={titled.id} kind={titled.kind} large />
+                {titled.kind === 'project' ? (
+                  <button className="flex-none rounded-lg hover:ring-2 hover:ring-[var(--accent)]" title="Change icon and color" aria-label={`Change icon and color of ${titled.name}`} onClick={() => setStyling(titled)}>
+                    <ContainerTile c={titled} large />
+                  </button>
+                ) : (
+                  <ContainerTile c={titled} large />
+                )}
                 <h1 className={`min-w-0 leading-tight font-bold break-words ${name === 'home' ? 'text-[26px] sm:text-[34px]' : 'text-[22px] sm:text-[26px]'}`}>
                   {here.parent ? (
                     <Crumb title onClick={() => goTo(titled.id)} onDropFiles={(ids) => moveFiles(ids, titled.id)}>
@@ -747,7 +760,7 @@ export function ScriptsHome({
               </div>
               {here.parent && (
                 <h2 className="mt-2 flex min-w-0 items-center gap-2 pl-14 text-[17px] font-semibold">
-                  <ContainerIcon kind="folder" size={18} className="text-[var(--muted)]" /> <span className="min-w-0 break-words">{here.name}</span>
+                  <ContainerIcon c={{ ...here, id: at! }} size={18} /> <span className="min-w-0 break-words">{here.name}</span>
                   <ContainerMenu c={{ ...here, id: at! }} align="left" {...containerActions} />
                 </h2>
               )}
@@ -976,6 +989,7 @@ export function ScriptsHome({
               {shown.map((r) => {
                 const st = saved(r)
                 const where = mixed && pathOf(library, places.get(r.id))
+                const whereIcon = where && outerOf(places.get(r.id))
                 return (
                   <article
                     key={r.id}
@@ -1006,7 +1020,7 @@ export function ScriptsHome({
                         </span>
                         {where && (
                           <span className="mt-0.5 flex items-center gap-1 text-[11.5px] text-[var(--muted)]">
-                            <Folder size={12} className="flex-none" /> <span className="truncate">{where}</span>
+                            {whereIcon && <ContainerIcon c={whereIcon} size={12} />} <span className="truncate">{where}</span>
                           </span>
                         )}
                       </span>
@@ -1158,6 +1172,21 @@ export function ScriptsHome({
             naming.save(n)
           }}
           onClose={() => setNaming(null)}
+        />
+      )}
+      {styling && (
+        <ProjectLookModal
+          c={styling}
+          onSave={(look) => {
+            setStyling(null)
+            if (look.icon === styling.icon && look.color === styling.color) return
+            organize(
+              () => setProjectLook(styling.id, look),
+              `Changed the icon and color of "${styling.name}"`,
+              () => setProjectLook(styling.id, styling),
+            )
+          }}
+          onClose={() => setStyling(null)}
         />
       )}
       {moving && (
