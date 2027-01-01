@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import Root from './Root.tsx'
+import { startAutoBackup } from './lib/backup'
 import { binChanged, CLOUD_ENABLED, initialSync, startAutoSync } from './lib/cloud'
 
 const root = document.getElementById('root')!
@@ -25,5 +26,6 @@ async function start() {
     </StrictMode>,
   )
   startAutoSync()
+  startAutoBackup()
 }
 void start()

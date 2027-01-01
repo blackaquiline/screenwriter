@@ -3,6 +3,8 @@
  * Uses the narrow drive.file scope: the app can only see files it created itself.
  */
 
+import { after, editLibrary, readLibrary } from './library'
+
 declare global {
   interface Window {
     google?: {
@@ -30,11 +32,19 @@ const GRANTED_KEY = 'sw:gclient:ok'
 const TAG = 'swContainer'
 const FOLDER_MIME = 'application/vnd.google-apps.folder'
 
+/** The account's Client ID, or the one only this browser has (from before it was saved to the account). */
 export function getClientId(): string {
-  return (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || localStorage.getItem(CLIENT_KEY) || ''
+  return (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || (readLibrary().google?.clientId ?? localStorage.getItem(CLIENT_KEY) ?? '')
 }
 export function setClientId(id: string) {
   localStorage.setItem(CLIENT_KEY, id.trim())
+  toAccount(id.trim())
+}
+const toAccount = (clientId: string) => editLibrary((lib) => (lib.google = { clientId, at: after(lib.google?.at) }))
+/** Saves this browser's Client ID to the account if the account has none. Other people may share this browser, so only call it for someone who has used it. */
+export function shareClientId() {
+  const mine = localStorage.getItem(CLIENT_KEY)
+  if (mine && !readLibrary().google) toAccount(mine)
 }
 
 export const wasGranted = () => !!getClientId() && localStorage.getItem(GRANTED_KEY) === getClientId()
@@ -57,6 +67,9 @@ export function isConnected() {
   return !!token && token.expires > Date.now() + 60_000
 }
 
+/** When Google's permission runs out. Google gives about an hour at a time, and only after a click. */
+export const accessUntil = () => (isConnected() ? token!.expires : undefined)
+
 /** Ask Google for an access token (shows Google's consent popup the first time). */
 export async function connect(): Promise<void> {
   const clientId = getClientId()
@@ -70,27 +83,39 @@ export async function connect(): Promise<void> {
         if (r.error || !r.access_token) return reject(new Error(r.error || 'Google did not grant access.'))
         token = { value: r.access_token, expires: Date.now() + (r.expires_in ?? 3600) * 1000 }
         localStorage.setItem(GRANTED_KEY, clientId)
+        shareClientId()
         resolve()
       },
-      error_callback: (e) => reject(new Error(e.message || e.type)),
+      error_callback: (e) => reject(
+          new Error(
+            e.type === 'popup_failed_to_open'
+              ? "Your browser blocked Google's sign-in window. Allow pop-ups for this site, then try again."
+              : e.type === 'popup_closed'
+                ? "Google's window was closed before you gave permission, so nothing was backed up. Try again when you're ready."
+                : e.message || e.type,
+          ),
+        ),
     })
-    client.requestAccessToken({ prompt: token ? '' : 'consent' })
+    client.requestAccessToken({ prompt: wasGranted() ? '' : 'consent' })
   })
 }
 
 export function disconnect() {
   if (token && window.google) window.google.accounts.oauth2.revoke(token.value)
   token = null
+  localStorage.removeItem(GRANTED_KEY)
   made.clear()
 }
 
 async function api(path: string, init: RequestInit = {}): Promise<Response> {
-  if (!isConnected()) await connect()
+  // Asking again opens a window, which browsers only allow after a click, so that is up to the caller (connect).
+  if (!isConnected()) throw new Error("Google's permission has run out. Press Back up now to continue.")
   const res = await fetch(`https://www.googleapis.com${path}`, {
     ...init,
     signal: AbortSignal.timeout(180_000),
     headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token!.value}` },
   })
+  if (res.status === 401) token = null
   if (!res.ok) {
     const body = await res.text()
     throw new Error(`Google Drive error ${res.status}: ${body.slice(0, 200)}`)
@@ -223,6 +248,8 @@ export interface DriveIds {
   /** The readable copy: .fountain for a script, .docx for a document. */
   fountainId?: string
   lastBackup?: number
+  /** What the file held at that backup (see contentSig). */
+  sig?: string
   /** The main backup folder. This and the next two are missing on backups made before 2027. */
   rootId?: string
   /** The folder the file is in, and its name with the folders above it. Missing if the person moved the file out of our folders. */
@@ -230,10 +257,10 @@ export interface DriveIds {
   path?: string
 }
 
-/** True if the file is on Drive, in the right folder (or one the person chose), and was not changed since. */
-export function isUpToDate(tree: Tree, folder: string, updatedAt: number, ids: DriveIds): boolean {
+/** True if the file is on Drive, in the right folder (or one the person chose), and "unchanged" since. */
+export function isUpToDate(tree: Tree, folder: string, unchanged: boolean, ids: DriveIds): boolean {
   const both = [ids.jsonId, ids.fountainId].map((id) => (id ? tree.get(id) : undefined))
-  return !!ids.rootId && tree.has(ids.rootId) && (ids.lastBackup ?? 0) >= updatedAt && both.every((f) => f && !moveFrom(tree, f, folder))
+  return !!ids.rootId && tree.has(ids.rootId) && unchanged && both.every((f) => f && !moveFrom(tree, f, folder))
 }
 
 export async function backup(tree: Tree, folder: string, title: string, json: string, copy: string | Blob, ids: DriveIds): Promise<DriveIds> {

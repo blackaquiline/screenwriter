@@ -79,7 +79,7 @@ import { loadPdf, pdfErrorMessage, preloadPdf } from './lib/pdfLoader'
 import { placeNewFile } from './lib/library'
 import { setLeaveGuard, showFileInUrl } from './lib/route'
 import { withTitle } from './lib/document'
-import { fileFromBackup, saveIds } from './lib/backup'
+import { attachEditor, fileFromBackup } from './lib/backup'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
 import { BreakdownTag, CommentAnchor } from './editor/marks'
 import { addMarker, Bookmarks, goToBookmark, LEFT_OFF_ID, listBookmarks, markerLink, parseMarkerHash, removeMarker, renameMarker, setLeftOff, suggestMarkerName } from './editor/bookmarks'
@@ -842,6 +842,8 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
   /** The open script with its latest, possibly unsaved, typing. */
   const currentScript = (): Script => ({ ...scriptRef.current, content: editor && !editor.isDestroyed ? editor.getJSON() : scriptRef.current.content })
 
+  useEffect(() => attachEditor({ getCurrent: currentScript, save: (ids) => updateScript({ drive: ids }) }))
+
   const switchScript = (s: Script) => {
     // Keep typing the autosave hasn't written yet (unless this script was just deleted).
     if (unsavedRef.current && s.id !== scriptRef.current.id && loadScript(scriptRef.current.id)) saveScript({ ...currentScript(), updatedAt: Date.now() })
@@ -1454,7 +1456,7 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
         />
       )}
       {modal === 'account' && <AccountModal files={files} onDrive={() => setModal('drive')} onClose={() => setModal(null)} />}
-      {(modal === 'drive' || modal === 'drive-now') && <DriveModal start={modal === 'drive-now'} open={{ file: script, getCurrent: currentScript, save: (id, ids) => (id === scriptRef.current.id ? updateScript({ drive: ids }) : saveIds(id, ids)) }} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
+      {(modal === 'drive' || modal === 'drive-now') && <DriveModal start={modal === 'drive-now'} open={{ file: script, getCurrent: currentScript }} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
       {tableRead && editor && (
         <TableRead
           editor={editor}

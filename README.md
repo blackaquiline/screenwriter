@@ -80,10 +80,11 @@ Deleting a script or document moves it to the recycle bin (the button beside Arc
 
 ## Google Drive backup
 
-Open it from a file's menu or from Account > Google Drive backup. "Back up now" in the Saved popup opens it and starts a backup. The Client ID is kept per browser (`sw:gclient`); what was backed up, when and where is kept in each file (`drive`), so the window can show it on any computer.
+Open it from a file's menu or from Account > Google Drive backup. "Back up now" in the Saved popup opens it and starts a backup. The Client ID is saved to the account with the projects and folders (`google` in `src/lib/libraryModel.ts`), so it is entered once. Before 2027 it was kept per browser (`sw:gclient`); a browser that has one shares it the next time its owner opens the app there. what was backed up, when and where is kept in each file (`drive`), so the window can show it on any computer.
 
 - "Back up this script" saves one file. "Back up now" saves every file that isn't in the recycle bin, skips ones that haven't changed, and makes a Drive folder for every project and folder, even empty ones (`src/lib/backup.ts`).
 - Drive folders carry the project's or folder's id (`appProperties`), so renaming or moving one in the app renames or moves the same Drive folder at the next backup. Files and folders someone moved out of the app's folders on Drive stay where they put them.
+- After a backup, changed files are backed up every 5 minutes while the tab is open (`autoBackup`). Google's permission lasts about an hour and can only be renewed after a click, so it then waits for the next "Back up now".
 - Nothing is ever deleted on Drive. The folder of a deleted project stays there.
 - Each backup names the project and folder it was in. A restored copy brings them back if this account has never had them, but not if they were deleted.
 - `npm run test:drive` checks the folder rules against a stand-in for Drive.
