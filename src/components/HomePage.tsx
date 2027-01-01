@@ -1,5 +1,6 @@
 import { PenLine } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { fileFromBackup } from '../lib/backup'
 import { setOpenScript } from '../lib/cloud'
 import { download } from '../lib/download'
 import { IMPORT_ACCEPT, importFile } from '../lib/importFile'
@@ -11,6 +12,7 @@ import type { Script } from '../lib/types'
 import { AccountButton, AccountModal, accountReopening } from './AccountModal'
 import { ThemeMenu } from './AppMenus'
 import { CloudButton } from './CloudButton'
+import { DriveModal } from './DriveModal'
 import { LegalFooter } from './LegalFooter'
 import { ScriptsHome, type FilesProps } from './ScriptsHome'
 
@@ -18,6 +20,7 @@ import { ScriptsHome, type FilesProps } from './ScriptsHome'
 export default function HomePage({ inside, onOpen }: { inside?: string; onOpen: (s: Script) => void }) {
   const [theme, setTheme] = useState<Theme>(() => loadPrefs().theme)
   const [account, setAccount] = useState(accountReopening)
+  const [driving, setDriving] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [, refresh] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -111,7 +114,25 @@ export default function HomePage({ inside, onOpen }: { inside?: string; onOpen: 
           e.target.value = ''
         }}
       />
-      {account && <AccountModal onClose={() => setAccount(false)} />}
+      {account && (
+        <AccountModal
+          onDrive={() => {
+            setAccount(false)
+            setDriving(true)
+          }}
+          onClose={() => setAccount(false)}
+        />
+      )}
+      {driving && (
+        <DriveModal
+          onRestore={(raw) => {
+            const s = fileFromBackup(raw)
+            saveScript(s)
+            onOpen(s)
+          }}
+          onClose={() => setDriving(false)}
+        />
+      )}
       {message && (
         <div role="alert" className="fixed bottom-12 left-1/2 z-[200] max-w-[90vw] -translate-x-1/2 rounded-lg bg-[#1d1f23] px-4 py-2.5 text-[13px] text-white shadow-xl">
           {message}

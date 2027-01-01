@@ -58,7 +58,7 @@ Signed-in people land on the Home page: a grid (or list) of their projects, fold
 - A project's icon and color can be changed: click the icon on the project's page, or choose Icon and color in the project's menu. The icon is one of a built-in set or any emoji (`src/components/ProjectIcon.tsx`). Both are stored with the project, and until a color is picked each project gets one automatically.
 - Which file is where is stored apart from the files (`src/lib/library.ts`, the `library` table), so moving a file never changes it. When two computers both made changes, they are combined and the newest change to each project, folder or file's place wins.
 - Deleting a project or folder never deletes files. Files in a folder go to its project, and files in a project go back to no project.
-- Google Drive backups include which project or folder the file was in, and a restored copy goes back there if it still exists.
+- Google Drive backups use Drive folders that match the projects and folders (see below), and a restored copy goes back to its project or folder.
 
 ## Privacy and terms
 
@@ -77,6 +77,16 @@ Deleting a script or document moves it to the recycle bin (the button beside Arc
 - The app empties the bin, not the site: overdue files go the first time the app runs after their 14 days. A signed-in app asks the site what other computers did before it empties anything.
 - Files in the bin don't count toward the number of files the site keeps for a person, but they do count toward the storage size.
 - `npm run test:bin` checks the rules and the site's side of them.
+
+## Google Drive backup
+
+Open it from a file's menu or from Account > Google Drive backup. The Client ID is kept per browser (`sw:gclient`); what was backed up, when and where is kept in each file (`drive`), so the window can show it on any computer.
+
+- "Back up this script" saves one file. "Back up everything" saves every file that isn't in the recycle bin, skips ones that haven't changed, and makes a Drive folder for every project and folder, even empty ones (`src/lib/backup.ts`).
+- Drive folders carry the project's or folder's id (`appProperties`), so renaming or moving one in the app renames or moves the same Drive folder at the next backup. Files and folders someone moved out of the app's folders on Drive stay where they put them.
+- Nothing is ever deleted on Drive. The folder of a deleted project stays there.
+- Each backup names the project and folder it was in. A restored copy brings them back if this account has never had them, but not if they were deleted.
+- `npm run test:drive` checks the folder rules against a stand-in for Drive.
 
 ## Archiving
 

@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import { canonical, childrenOf, emptyLibrary, mergeLibraries, movedOrder, parseLibrary, placeOf, TOP, WORKING, workingIds, type Container, type Library } from './libraryModel'
+import { addMissing, canonical, childrenOf, emptyLibrary, mergeLibraries, movedOrder, parseLibrary, placeOf, TOP, WORKING, workingIds, type Container, type Library } from './libraryModel'
 import { NS, newId } from './storage'
 
 /** Projects and folders, as kept in this browser. cloud.ts saves them to the site. */
@@ -117,6 +117,16 @@ export function placeNewFile(id: string, container: string | undefined) {
   } catch (e) {
     console.error('Could not put the new file in its folder', e)
   }
+}
+/** For a file restored from a backup, which carries the project and folder it was in. */
+export function restorePlace(id: string, container: string | undefined, containers: unknown) {
+  if (!container) return
+  try {
+    editLibrary((lib) => addMissing(lib, containers))
+  } catch (e) {
+    console.error('Could not bring back the project or folder', e)
+  }
+  placeNewFile(id, container)
 }
 export const placeOfFile = (id: string) => placeOf(readLibrary(), id)
 /** A copy goes next to its original. */

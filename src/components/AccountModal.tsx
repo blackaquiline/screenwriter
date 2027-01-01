@@ -1,4 +1,4 @@
-import { ChevronDown, CircleUserRound, Files, LoaderCircle, LogIn, LogOut, MonitorX, UserCog, Users, X } from 'lucide-react'
+import { ChevronDown, CircleUserRound, CloudUpload, Files, LoaderCircle, LogIn, LogOut, MonitorX, UserCog, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FREE_MODE, IS_ADMIN, ME, readMe } from '../lib/storage'
 import { Popover } from './Popover'
@@ -39,7 +39,7 @@ export function AccountButton({ onClick }: { onClick: () => void }) {
 }
 
 /** One window for the file list, account settings and, for the admin, everyone's accounts. The Home page is a file list itself, so it leaves that out. */
-export function AccountModal({ files, onClose }: { files?: FilesProps; onClose: () => void }) {
+export function AccountModal({ files, onDrive, onClose }: { files?: FilesProps; /** Opens the Google Drive backup window in place of this one. */ onDrive: () => void; onClose: () => void }) {
   const [renamed] = useState(accountReopening)
   const [section, setSection] = useState<Section>(renamed || !files ? 'account' : 'files')
   /** Settings pages stay loaded once opened, so switching tabs doesn't lose what's typed or shown there. */
@@ -112,6 +112,11 @@ export function AccountModal({ files, onClose }: { files?: FilesProps; onClose: 
                 <Icon size={15} /> {label}
               </button>
             ))}
+            {!FREE_MODE && (
+              <button className="ui-btn font-medium" aria-haspopup="dialog" onClick={() => leave(onDrive)}>
+                <CloudUpload size={15} /> Google Drive backup
+              </button>
+            )}
           </nav>
           {ME && window.self === window.top && (
             <>

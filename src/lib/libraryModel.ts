@@ -200,6 +200,17 @@ export function movedOrder(stored: string[], shown: string[], id: string, to: nu
   return all
 }
 
+/** A project or folder and the project it is in, outermost first. Empty for the top level. */
+export function chainOf(lib: Library, id: string | undefined): ContainerRow[] {
+  const c = getContainer(lib, id)
+  return c ? [...chainOf(lib, c.parent), { ...c, id: id! }] : []
+}
+
+/** Adds projects and folders this library has never had. Ones it has, or that were deleted here, stay as they are. */
+export function addMissing(lib: Library, containers: unknown) {
+  for (const [id, c] of Object.entries(parseLibrary(JSON.stringify({ containers })).containers)) lib.containers[id] ??= c
+}
+
 /** "Project / Folder", or an empty string for the top level. */
 export function pathOf(lib: Library, id: string | undefined): string {
   const c = getContainer(lib, id)

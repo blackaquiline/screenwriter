@@ -8,7 +8,7 @@
 
 export const SITE_NAME = 'WP Screenwriter'
 export const CONTACT_EMAIL = 'script@workingprint.com'
-export const LEGAL_UPDATED = 'December 31, 2026'
+export const LEGAL_UPDATED = 'January 1, 2027'
 
 /** A paragraph, or a list of points. The contact email in either becomes a link. */
 export type LegalBlock = string | string[]
@@ -65,7 +65,7 @@ export const LEGAL: Record<LegalPage, LegalText> = {
             'Cloudflare delivers every page, so it handles technical details such as your IP address, browser type and connection errors.',
             'Thesaurus: when you right-click a word, or click or search for one with the Thesaurus tab open, our server sends that word or short phrase to Datamuse or WordHippo to find synonyms. We don\'t send them your name, your file or your IP address.',
             'Google Fonts: our public homepage loads its fonts from Google, which receives your IP address and browser details. The writing app uses fonts from our own site.',
-            'Google Drive backup is optional. If you use it, your browser loads Google\'s sign-in and sends your backup straight to your Google Drive. The app can only see Drive files it created, and the access Google gives it is not stored on our site.',
+            'Google Drive backup is optional. If you use it, your browser loads Google\'s sign-in and sends your backup straight to your Google Drive. The app can only see Drive files it created, and the access Google gives it is not stored on our site. Where each backup is on your Drive is saved with the file, so the app can link to it from any computer.',
             "Reading aloud uses your browser's own voices. Some browsers send the text to an online service to create the speech.",
           ],
           'Spelling and grammar checks run in your browser. Your text is not sent anywhere for them.',

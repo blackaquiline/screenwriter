@@ -76,10 +76,10 @@ import { download, safeName } from './lib/download'
 import { exportFountain, importFountain } from './lib/fountain'
 import { exportFdx, importFdx } from './lib/fdx'
 import { loadPdf, pdfErrorMessage, preloadPdf } from './lib/pdfLoader'
-import { placeNewFile, placeOfFile } from './lib/library'
+import { placeNewFile } from './lib/library'
 import { setLeaveGuard, showFileInUrl } from './lib/route'
 import { withTitle } from './lib/document'
-import * as gdrive from './lib/gdrive'
+import { fileFromBackup, saveIds } from './lib/backup'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
 import { BreakdownTag, CommentAnchor } from './editor/marks'
 import { addMarker, Bookmarks, goToBookmark, LEFT_OFF_ID, listBookmarks, markerLink, parseMarkerHash, removeMarker, renameMarker, setLeftOff, suggestMarkerName } from './editor/bookmarks'
@@ -95,8 +95,6 @@ import {
   FREE_MODE,
   lastExported,
   markExported,
-  normalizeScript,
-  newId,
   nextFile,
   savePrefs,
   saveOtherScript,
@@ -821,18 +819,9 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
   }, [editor])
 
   /* ---------- Google Drive ---------- */
-  const backupToDrive = useCallback(async () => {
-    const current = { ...scriptRef.current, content: editor?.getJSON() ?? scriptRef.current.content }
-    const ids = await gdrive.backup(current.titlePage.title, JSON.stringify({ app: 'screenwriter', version: 1, script: current, place: placeOfFile(current.id) }), exportFountain(blocks, current.titlePage, current.settings.sceneNumbers), current.drive ?? {})
-    updateScript({ drive: ids })
-    showToast('Backed up to Google Drive')
-  }, [editor, blocks, updateScript, showToast])
   const restoreFromDrive = useCallback(
     (raw: string) => {
-      const data = JSON.parse(raw) as { script?: Script; place?: string }
-      if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
-      const s = withTitle(normalizeScript({ ...data.script, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() }), `${data.script.titlePage.title || 'Untitled'} (from Drive)`)
-      placeNewFile(s.id, data.place)
+      const s = fileFromBackup(raw)
       setModal(null)
       switchRef.current(s)
       showToast('Backup opened as a new file')
@@ -1464,8 +1453,8 @@ export default function App({ initial, initialModal = null, onOpenDocument }: { 
           onClose={() => setModal(null)}
         />
       )}
-      {modal === 'account' && <AccountModal files={files} onClose={() => setModal(null)} />}
-      {modal === 'drive' && <DriveModal lastBackup={script.drive?.lastBackup} onBackup={backupToDrive} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
+      {modal === 'account' && <AccountModal files={files} onDrive={() => setModal('drive')} onClose={() => setModal(null)} />}
+      {modal === 'drive' && <DriveModal open={{ file: script, getCurrent: currentScript, save: (id, ids) => (id === scriptRef.current.id ? updateScript({ drive: ids }) : saveIds(id, ids)) }} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
       {tableRead && editor && (
         <TableRead
           editor={editor}
