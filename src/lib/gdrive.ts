@@ -22,8 +22,13 @@ declare global {
 }
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file'
-const FOLDER = 'Screenwriter Backups'
+export const FOLDER = 'Screenwriter Backups'
 const CLIENT_KEY = 'sw:gclient'
+/** The client ID Google last gave this browser access with: proof that the setup works, which a saved ID alone isn't. */
+const GRANTED_KEY = 'sw:gclient:ok'
+/** On Drive folders made for a project or folder: its id, so renaming either one doesn't make a second folder. */
+const TAG = 'swContainer'
+const FOLDER_MIME = 'application/vnd.google-apps.folder'
 
 export function getClientId(): string {
   return (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || localStorage.getItem(CLIENT_KEY) || ''
@@ -31,6 +36,8 @@ export function getClientId(): string {
 export function setClientId(id: string) {
   localStorage.setItem(CLIENT_KEY, id.trim())
 }
+
+export const wasGranted = () => !!getClientId() && localStorage.getItem(GRANTED_KEY) === getClientId()
 
 let token: { value: string; expires: number } | null = null
 
@@ -62,6 +69,7 @@ export async function connect(): Promise<void> {
       callback: (r) => {
         if (r.error || !r.access_token) return reject(new Error(r.error || 'Google did not grant access.'))
         token = { value: r.access_token, expires: Date.now() + (r.expires_in ?? 3600) * 1000 }
+        localStorage.setItem(GRANTED_KEY, clientId)
         resolve()
       },
       error_callback: (e) => reject(new Error(e.message || e.type)),
@@ -73,12 +81,14 @@ export async function connect(): Promise<void> {
 export function disconnect() {
   if (token && window.google) window.google.accounts.oauth2.revoke(token.value)
   token = null
+  made.clear()
 }
 
 async function api(path: string, init: RequestInit = {}): Promise<Response> {
   if (!isConnected()) await connect()
   const res = await fetch(`https://www.googleapis.com${path}`, {
     ...init,
+    signal: AbortSignal.timeout(180_000),
     headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token!.value}` },
   })
   if (!res.ok) {
@@ -88,42 +98,124 @@ async function api(path: string, init: RequestInit = {}): Promise<Response> {
   return res
 }
 
-async function folderId(): Promise<string> {
-  const q = encodeURIComponent(`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)
-  const found = (await (await api(`/drive/v3/files?q=${q}&fields=files(id)`)).json()) as { files: { id: string }[] }
-  if (found.files[0]) return found.files[0].id
-  const made = await api('/drive/v3/files?fields=id', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: FOLDER, mimeType: 'application/vnd.google-apps.folder' }),
-  })
-  return ((await made.json()) as { id: string }).id
+interface Item {
+  id: string
+  name: string
+  mimeType: string
+  modifiedTime: string
+  parents?: string[]
+  trashed?: boolean
+  appProperties?: Record<string, string>
+}
+const FIELDS = 'id,name,mimeType,modifiedTime,parents,trashed,appProperties'
+
+/** What this tab made or changed. Drive's list can lag behind by a moment, which would otherwise make things twice. */
+const made = new Map<string, Item>()
+
+/** Everything of ours on Drive that isn't in its trash, by id. With the drive.file scope, the list is only what this app made. */
+export type Tree = Map<string, Item>
+
+export async function readTree(): Promise<Tree> {
+  const tree: Tree = new Map()
+  let page = ''
+  do {
+    const r = (await (
+      await api(`/drive/v3/files?q=${encodeURIComponent('trashed=false')}&orderBy=createdTime&pageSize=1000&fields=nextPageToken,files(${FIELDS})${page && `&pageToken=${encodeURIComponent(page)}`}`)
+    ).json()) as { files: Item[]; nextPageToken?: string }
+    for (const f of r.files) tree.set(f.id, f)
+    page = r.nextPageToken ?? ''
+  } while (page)
+  for (const id of made.keys()) if (!tree.has(id)) await lookUp(tree, id)
+  return tree
 }
 
-/** Create or update a file in the backup folder; returns its id. */
-async function upsert(name: string, mime: string, body: string | Blob, existingId?: string): Promise<string> {
+/** A file or folder by id, or undefined when it was deleted on Drive. */
+async function lookUp(tree: Tree, id: string): Promise<Item | undefined> {
+  if (tree.has(id)) return tree.get(id)
+  try {
+    const f = (await (await api(`/drive/v3/files/${id}?fields=${FIELDS}`)).json()) as Item
+    if (f.trashed) return undefined
+    tree.set(id, f)
+    return f
+  } catch (e) {
+    if (/error 404/.test(String(e))) return undefined
+    throw e
+  }
+}
+
+const remember = (tree: Tree, f: Item) => {
+  tree.set(f.id, f)
+  made.set(f.id, f)
+  return f
+}
+
+const sendMeta = async (tree: Tree, method: 'POST' | 'PATCH', path: string, meta: unknown) =>
+  remember(
+    tree,
+    (await (
+      await api(`/drive/v3/files${path}${path.includes('?') ? '&' : '?'}fields=${FIELDS}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(meta) })
+    ).json()) as Item,
+  )
+
+/**
+ * Where to move something from, or null to leave it. Something the person moved out of
+ * our folders on Drive themselves stays where they put it.
+ */
+const moveFrom = (tree: Tree, f: Item, to: string) => {
+  const from = f.parents?.[0]
+  return from && from !== to && tree.get(from)?.mimeType === FOLDER_MIME ? from : null
+}
+const moveQuery = (from: string, to: string) => `addParents=${to}&removeParents=${from}`
+
+const isRoot = (f: Item) => f.mimeType === FOLDER_MIME && f.name === FOLDER && !f.appProperties?.[TAG]
+
+/** A folder's own name and the ones it is in, from the backup folder down. */
+function pathIn(tree: Tree, id: string | undefined): string {
+  const f = id ? tree.get(id) : undefined
+  if (!f) return ''
+  const above = pathIn(tree, f.parents?.[0])
+  return above ? `${above} / ${f.name}` : f.name
+}
+
+export interface FolderSpec {
+  id: string
+  name: string
+}
+
+/** The Drive folder for a project or folder (outermost first), made or renamed to match the app. An empty chain is the backup folder itself. */
+export async function ensureFolder(tree: Tree, chain: FolderSpec[]): Promise<string> {
+  const root = [...tree.values()].find(isRoot) ?? (await sendMeta(tree, 'POST', '', { name: FOLDER, mimeType: FOLDER_MIME }))
+  let parent = root.id
+  for (const c of chain) {
+    const f = [...tree.values()].find((x) => x.mimeType === FOLDER_MIME && x.appProperties?.[TAG] === c.id)
+    if (!f) parent = (await sendMeta(tree, 'POST', '', { name: c.name, mimeType: FOLDER_MIME, parents: [parent], appProperties: { [TAG]: c.id } })).id
+    else {
+      const from = moveFrom(tree, f, parent)
+      if (from || f.name !== c.name) await sendMeta(tree, 'PATCH', `/${f.id}${from ? `?${moveQuery(from, parent)}` : ''}`, { name: c.name })
+      parent = f.id
+    }
+  }
+  return parent
+}
+
+/** Create or update a file, and move it if its folder changed. */
+async function upsert(tree: Tree, folder: string, name: string, mime: string, body: string | Blob, existingId?: string): Promise<Item> {
+  // Deleted on Drive, or in its trash: make a new one, so the backup is somewhere it can be found.
+  const old = existingId ? await lookUp(tree, existingId) : undefined
+  const from = old && moveFrom(tree, old, folder)
   const boundary = `sw${Math.random().toString(36).slice(2)}`
-  const meta: Record<string, unknown> = { name, mimeType: mime }
-  if (!existingId) meta.parents = [await folderId()]
   const payload = new Blob([
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, mimeType: mime, ...(!old && { parents: [folder] }) })}\r\n`,
     `--${boundary}\r\nContent-Type: ${mime}${typeof body === 'string' ? '; charset=UTF-8' : ''}\r\n\r\n`,
     body,
     `\r\n--${boundary}--`,
   ])
-  const send = (id?: string) =>
-    api(`/upload/drive/v3/files${id ? `/${id}` : ''}?uploadType=multipart&fields=id`, {
-      method: id ? 'PATCH' : 'POST',
-      headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
-      body: payload,
-    })
-  try {
-    return ((await (await send(existingId)).json()) as { id: string }).id
-  } catch (e) {
-    // The file may have been deleted in Drive: make a new one.
-    if (existingId && /404/.test(String(e))) return upsert(name, mime, body)
-    throw e
-  }
+  const res = await api(`/upload/drive/v3/files${old ? `/${old.id}` : ''}?uploadType=multipart&fields=${FIELDS}${from ? `&${moveQuery(from, folder)}` : ''}`, {
+    method: old ? 'PATCH' : 'POST',
+    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+    body: payload,
+  })
+  return remember(tree, (await res.json()) as Item)
 }
 
 export interface DriveIds {
@@ -131,27 +223,48 @@ export interface DriveIds {
   /** The readable copy: .fountain for a script, .docx for a document. */
   fountainId?: string
   lastBackup?: number
+  /** The main backup folder. This and the next two are missing on backups made before 2027. */
+  rootId?: string
+  /** The folder the file is in, and its name with the folders above it. Missing if the person moved the file out of our folders. */
+  folderId?: string
+  path?: string
 }
 
-export async function backup(title: string, json: string, copy: string | Blob, ids: DriveIds): Promise<DriveIds> {
-  const base = (title || 'Untitled').replace(/[\\/:*?"<>|]+/g, ' ').trim()
-  const jsonId = await upsert(`${base}.screenwriter.json`, 'application/json', json, ids.jsonId)
-  const fountainId = await (typeof copy === 'string'
-    ? upsert(`${base}.fountain`, 'text/plain', copy, ids.fountainId)
-    : upsert(`${base}.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', copy, ids.fountainId))
-  return { jsonId, fountainId, lastBackup: Date.now() }
+/** True if the file is on Drive, in the right folder (or one the person chose), and was not changed since. */
+export function isUpToDate(tree: Tree, folder: string, updatedAt: number, ids: DriveIds): boolean {
+  const both = [ids.jsonId, ids.fountainId].map((id) => (id ? tree.get(id) : undefined))
+  return !!ids.rootId && tree.has(ids.rootId) && (ids.lastBackup ?? 0) >= updatedAt && both.every((f) => f && !moveFrom(tree, f, folder))
 }
+
+export async function backup(tree: Tree, folder: string, title: string, json: string, copy: string | Blob, ids: DriveIds): Promise<DriveIds> {
+  const lastBackup = Date.now() // the start, so a change made during the upload counts as newer
+  const base = (title || 'Untitled').replace(/[\\/:*?"<>|]+/g, ' ').trim()
+  const saved = await upsert(tree, folder, `${base}.screenwriter.json`, 'application/json', json, ids.jsonId)
+  const readable = await (typeof copy === 'string'
+    ? upsert(tree, folder, `${base}.fountain`, 'text/plain', copy, ids.fountainId)
+    : upsert(tree, folder, `${base}.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', copy, ids.fountainId))
+  const rootId = [...tree.values()].find(isRoot)?.id
+  const at = saved.parents?.[0]
+  return { jsonId: saved.id, fountainId: readable.id, lastBackup, rootId, ...(at && tree.has(at) && { folderId: at, path: pathIn(tree, at) }) }
+}
+
+export const folderUrl = (id?: string) => (id ? `https://drive.google.com/drive/folders/${encodeURIComponent(id)}` : `https://drive.google.com/drive/search?q=${encodeURIComponent(FOLDER)}`)
+export const fileUrl = (id: string) => `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`
 
 export interface DriveFile {
   id: string
   name: string
   modifiedTime: string
+  /** The folders it is in. */
+  path: string
 }
 
 export async function listBackups(): Promise<DriveFile[]> {
-  const q = encodeURIComponent(`'${await folderId()}' in parents and trashed=false and name contains '.screenwriter.json'`)
-  const r = (await (await api(`/drive/v3/files?q=${q}&orderBy=modifiedTime desc&fields=files(id,name,modifiedTime)`)).json()) as { files: DriveFile[] }
-  return r.files
+  const tree = await readTree()
+  return [...tree.values()]
+    .filter((f) => f.name.endsWith('.screenwriter.json'))
+    .map((f) => ({ id: f.id, name: f.name, modifiedTime: f.modifiedTime, path: pathIn(tree, f.parents?.[0]) }))
+    .sort((a, b) => Date.parse(b.modifiedTime) - Date.parse(a.modifiedTime))
 }
 
 export async function download(id: string): Promise<string> {

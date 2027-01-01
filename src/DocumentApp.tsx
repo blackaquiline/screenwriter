@@ -33,15 +33,15 @@ import { insertBlocks } from './editor/sceneOps'
 import { gotoMatch, ScreenplaySearch } from './editor/search'
 import { setOpenScript } from './lib/cloud'
 import { IMPORT_ACCEPT, importFile } from './lib/importFile'
-import { placeNewFile, placeOfFile } from './lib/library'
+import { placeNewFile } from './lib/library'
 import { setLeaveGuard, showFileInUrl } from './lib/route'
 import { compressImage, formatBytes } from './lib/cover'
 import { loadDocFontFaces } from './lib/docFonts'
 import { autoTitled, countWords, geometryOf, headerFooter, hfInset, normalizeDocSettings, paperVars, withTitle, type DocNode, type Zones } from './lib/document'
 import { download } from './lib/download'
-import * as gdrive from './lib/gdrive'
+import { fileFromBackup, saveIds } from './lib/backup'
 import { listSnapshots, saveSnapshot } from './lib/snapshots'
-import { createDocument, createScript, dailyBaseline, FREE_MODE, isDeletedFile, lastExported, loadPrefs, loadScript, markExported, newId, nextFile, normalizeScript, saveOtherScript, savePrefs, saveScript, type Prefs } from './lib/storage'
+import { createDocument, createScript, dailyBaseline, FREE_MODE, isDeletedFile, lastExported, loadPrefs, loadScript, markExported, nextFile, saveOtherScript, savePrefs, saveScript, type Prefs } from './lib/storage'
 import { PAGE, uid, type CommentThread, type DocSettings, type Script, type StoryNotes } from './lib/types'
 import { spell } from './spell/engine'
 import { SpellCheck as SpellCheckExtension } from './spell/plugin'
@@ -480,20 +480,7 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
       .catch(() => {})
   }, [editor, measured])
 
-  const backupToDrive = async () => {
-    const { buildDocx } = await import('./lib/docWord')
-    const s = current()
-    const { blob } = await buildDocx(s)
-    update({ drive: await gdrive.backup(s.titlePage.title, JSON.stringify({ app: 'screenwriter', version: 1, script: s, place: placeOfFile(s.id) }), blob, s.drive ?? {}) })
-    showToast('Backed up to Google Drive')
-  }
-  const restoreFromDrive = (raw: string) => {
-    const data = JSON.parse(raw) as { script?: Script; place?: string }
-    if (!data.script) throw new Error('That file is not a WP Screenwriter backup.')
-    const s = withTitle(normalizeScript({ ...data.script, id: newId(), drive: undefined, archivedAt: undefined, updatedAt: Date.now() }), `${data.script.titlePage.title || 'Untitled'} (from Drive)`)
-    placeNewFile(s.id, data.place)
-    openFile(s)
-  }
+  const restoreFromDrive = (raw: string) => openFile(fileFromBackup(raw))
   const onImport = async (file: File) => {
     try {
       const s = await importFile(file)
@@ -828,8 +815,8 @@ export default function DocumentApp({ initial, onOpenFile }: { initial: Script; 
         />
       )}
       {modal === 'drafts' && <DraftsModal scriptId={script.id} pages={pages} noun="document" getContent={() => editor.getJSON() as { content?: unknown[] }} onRestoreLine={restoreLine} onRestoreDraft={restoreDraft} onClose={() => setModal(null)} />}
-      {modal === 'drive' && <DriveModal document lastBackup={script.drive?.lastBackup} onBackup={backupToDrive} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
-      {modal === 'account' && <AccountModal files={files} onClose={() => setModal(null)} />}
+      {modal === 'drive' && <DriveModal open={{ file: script, getCurrent: current, save: (id, ids) => (id === scriptRef.current.id ? update({ drive: ids }) : saveIds(id, ids)) }} onRestore={restoreFromDrive} onClose={() => setModal(null)} />}
+      {modal === 'account' && <AccountModal files={files} onDrive={() => setModal('drive')} onClose={() => setModal(null)} />}
 
       {toast && <div className="fixed bottom-12 left-1/2 z-[200] max-w-[90vw] -translate-x-1/2 rounded-lg bg-[#1d1f23] px-4 py-2.5 text-[13px] text-white shadow-xl">{toast}</div>}
     </div>

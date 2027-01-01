@@ -1,3 +1,4 @@
+import type { DriveIds } from './gdrive'
 export type ElementType =
   | 'scene'
   | 'action'
@@ -221,8 +222,8 @@ export interface Script {
   voices?: Record<string, string>
   /** Words and grammar issues "Ignore"d by the spell checker in this script. */
   spellIgnore?: string[]
-  /** Google Drive backup file ids. */
-  drive?: { jsonId?: string; fountainId?: string; lastBackup?: number }
+  /** Where the Google Drive backup is. */
+  drive?: DriveIds
   createdAt: number
   updatedAt: number
   /** When the file was archived. Archived files stay out of the main lists but keep everything. */
