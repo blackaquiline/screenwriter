@@ -1,4 +1,4 @@
-// Checks the recycle bin's rules, and the site's side of them against the real worker code with a throwaway database.
+// Checks the recycle bin's rules, how project icons are kept, and the site's side of them against the real worker code with a throwaway database.
 // Run with: npm run test:bin
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
@@ -51,6 +51,14 @@ await test('marks survive being stored, and broken ones are left out', () => {
   const bin = { a: { deletedAt: T, gone: true, at: T }, b: { at: T }, c: { deletedAt: 'x' } }
   assert.deepEqual(parseLibrary(JSON.stringify({ bin })).bin, { a: bin.a, b: bin.b })
   assert.deepEqual(parseLibrary('{"containers":{}}').bin, {})
+})
+
+await test("a project's icon and color survive being stored, and the newest choice wins", () => {
+  const p = { kind: 'project', name: 'Pilot', createdAt: T, at: T }
+  const mine = { ...emptyLibrary(), containers: { p: { ...p, icon: 'film', color: '#2f9e64', at: T + 1 } } }
+  const theirs = { ...emptyLibrary(), containers: { p: { ...p, icon: '\u{1F984}', at: T + 2 } } }
+  assert.deepEqual(parseLibrary(JSON.stringify(mine)).containers, mine.containers)
+  for (const m of [mergeLibraries(mine, theirs), mergeLibraries(theirs, mine)]) assert.deepEqual(m.containers.p, theirs.containers.p)
 })
 
 const mf = new Miniflare(

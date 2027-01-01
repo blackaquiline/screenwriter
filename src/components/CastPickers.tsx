@@ -98,8 +98,19 @@ const MAX_EMOJI = 5
  * A search field over every emoji by name and keyword. Each pick adds to the
  * character's emoji (picking one they already have removes it). Pasting an
  * emoji also works. `current` holds the emoji as one string, in order.
+ * With a `max` of 1 (a project's icon), each pick replaces the last one.
  */
-export function EmojiSearch({ current, onPick }: { current: string | undefined; onPick: (emoji: string | undefined) => void }) {
+export function EmojiSearch({
+  current,
+  onPick,
+  max = MAX_EMOJI,
+  title = 'Emoji',
+}: {
+  current: string | undefined
+  onPick: (emoji: string | undefined) => void
+  max?: number
+  title?: string
+}) {
   const [q, setQ] = useState('')
   const [all, setAll] = useState<Awaited<ReturnType<typeof loadEmoji>> | null>(null)
   const [active, setActive] = useState(0)
@@ -114,10 +125,11 @@ export function EmojiSearch({ current, onPick }: { current: string | undefined; 
 
   const have = splitEmoji(current)
   const set = (list: string[]) => onPick(list.length ? list.join('') : undefined)
-  const full = have.length >= MAX_EMOJI
+  const single = max === 1
+  const full = !single && have.length >= max
   const pick = (em: string) => {
     if (have.includes(em)) set(have.filter((x) => x !== em))
-    else if (!full) set([...have, em])
+    else if (!full) set(single ? [em] : [...have, em])
     setQ('')
     setActive(0)
   }
@@ -125,7 +137,7 @@ export function EmojiSearch({ current, onPick }: { current: string | undefined; 
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-[11px] font-semibold text-[var(--muted)] uppercase">Emoji</span>
+        <span className="text-[11px] font-semibold text-[var(--muted)] uppercase">{title}</span>
         {have.length > 1 && (
           <button className="rounded px-1 text-[11px] text-[var(--muted)] hover:bg-[var(--hover)]" title="Remove all emoji" onClick={() => set([])}>
             Clear all
@@ -152,13 +164,13 @@ export function EmojiSearch({ current, onPick }: { current: string | undefined; 
         <Search size={13} className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-[var(--faint)]" />
         <input
           className="ui-input !h-7 !pl-7 !text-[12.5px]"
-          placeholder={full ? `${MAX_EMOJI} is the limit` : have.length ? 'Add another emoji' : 'Search emoji, e.g. detective'}
+          placeholder={full ? `${max} is the limit` : have.length && !single ? 'Add another emoji' : 'Search emoji, e.g. detective'}
           aria-label="Search emoji"
           value={q}
           onChange={(e) => {
             const pasted = splitEmoji(e.target.value).filter((x) => firstEmoji(x))
             if (pasted.length && !/[a-z]/i.test(e.target.value)) {
-              set([...have, ...pasted.filter((x) => !have.includes(x))].slice(0, MAX_EMOJI))
+              set(single ? pasted.slice(0, 1) : [...have, ...pasted.filter((x) => !have.includes(x))].slice(0, max))
               setQ('')
             }
             else {
@@ -207,7 +219,7 @@ export function EmojiSearch({ current, onPick }: { current: string | undefined; 
           )}
         </div>
       )}
-      {full && q.trim() && <div className="mt-1 text-[11px] text-[var(--muted)]">{MAX_EMOJI} emoji is the limit. Remove one to add another.</div>}
+      {full && q.trim() && <div className="mt-1 text-[11px] text-[var(--muted)]">{max} emoji is the limit. Remove one to add another.</div>}
       {!full && q.trim() && all && results[active] && <div className="mt-1 truncate text-[11px] text-[var(--muted)]">{results[active].name}</div>}
     </div>
   )
